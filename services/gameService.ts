@@ -1,6 +1,7 @@
 import { GoogleGenAI, Type } from '@google/genai';
-import { Game, Player, Position, Team, GameState, GameStrategy, PlayerStats, Recruit, PlayoffMatchup, SeasonAwards, OffensivePlaybook, DefensivePlaybook, Trophy, ActiveGameState, OffensivePlay, PlayOutcome, StatEvent, TrainingProgram, Staff, Sponsor, InboxMessage, PlayerTrait, Coach, GodModeState, HallOfFameInductee, PlayerHOFDetails, CoachHOFDetails, TeamHOFDetails, CoachSkillTree, WVClass, PlayerGoal, ScoutingReport, TrainingFocus, NewsArticle, CollegeOffer, PlayoffBracket, CustomPlaybook, CareerSummary, CustomOffensivePlay, CustomDefensivePlay, CollegeGameState, CollegeTeam } from '../types';
-import { WV_TEAMS, OTHER_WV_TEAM_NAMES, FIRST_NAMES, LAST_NAMES, STAFF_FIRST_NAMES, STAFF_LAST_NAMES, RIVALRIES, POWERHOUSE_TEAMS } from '../constants';
+import { Game, Player, Position, Team, GameState, GameStrategy, PlayerStats, Recruit, PlayoffMatchup, SeasonAwards, OffensivePlaybook, DefensivePlaybook, Trophy, ActiveGameState, OffensivePlay, PlayOutcome, StatEvent, TrainingProgram, Staff, Sponsor, InboxMessage, PlayerTrait, Coach, GodModeState, HallOfFameInductee, PlayerHOFDetails, CoachHOFDetails, TeamHOFDetails, CoachSkillTree, WVClass, PlayerGoal, ScoutingReport, TrainingFocus, NewsArticle, CollegeOffer, PlayoffBracket, CustomPlaybook, CareerSummary, CustomOffensivePlay, CustomDefensivePlay, CollegeGameState, CollegeTeam, ProCareerState, RecruitingAction, CollegeInterest, CollegeTrophy, HighSchoolPlayer, CollegePlayer, ProPlayer, AlumniRecord } from '../types';
+import { WV_TEAMS, OTHER_WV_TEAM_NAMES, FIRST_NAMES, LAST_NAMES, STAFF_FIRST_NAMES, STAFF_LAST_NAMES, RIVALRIES, POWERHOUSE_TEAMS, WV_TEAM_DISTRICTS } from '../constants';
+import { WV_LEGACY_FEATURES } from '../legacyFeatures';
 
 let ai: GoogleGenAI | null = null;
 if (process.env.API_KEY) {
@@ -23,6 +24,142 @@ const generateStaffName = () => `${choice(STAFF_FIRST_NAMES)} ${choice(STAFF_LAS
 
 const initialStats = (): PlayerStats => ({ gamesPlayed: 0, passYds: 0, passTDs: 0, rushYds: 0, rushTDs: 0, recYds: 0, recTDs: 0, tackles: 0, sacks: 0, ints: 0 });
 
+export const clampMetric = (value: number, min = 0, max = 99): number => Math.min(max, Math.max(min, value));
+
+export const createRecruitingInterestVector = (hype: number) => ({
+    tier3: { name: 'Local FCS / D2', minHype: 200, active: hype >= 200, label: 'Tier 3' },
+    tier2: { name: 'Mid-Major G5 / MAC', minHype: 500, active: hype >= 500, label: 'Tier 2' },
+    tier1: { name: 'Power 4 / National Programs', minHype: 850, active: hype >= 850, label: 'Tier 1' },
+});
+
+export const HS_TO_COLLEGE_TRANSITION = (player: HighSchoolPlayer, selectedCollegeId: string): { collegePlayer: CollegePlayer; legacy: string[] } => {
+    const scaledAttributes = { ...player.attributes };
+    (Object.keys(scaledAttributes) as (keyof Player['attributes'])[]).forEach(attr => {
+        if (attr !== 'OVR' && attr !== 'Potential') {
+            scaledAttributes[attr] = clampMetric(Math.round((scaledAttributes[attr] ?? 60) / 1.4));
+        }
+    });
+    scaledAttributes.OVR = clampMetric(Math.round((scaledAttributes.OVR ?? 60) / 1.4));
+
+    const collegePlayer: CollegePlayer = {
+        id: player.id,
+        name: player.name,
+        position: player.position,
+        collegeName: selectedCollegeId,
+        rosterDepth: 3,
+        coachTrust: 25,
+        transferPortalEligible: false,
+        stats: initialStats(),
+        attributes: scaledAttributes,
+        legacy: [...player.legacy],
+    };
+
+    return {
+        collegePlayer,
+        legacy: [...player.legacy, `Transformed from WVSSAC star to ${selectedCollegeId} freshman.`],
+    };
+};
+
+export const COLLEGE_TO_NFL_TRANSITION = (collegePlayer: CollegePlayer, draftDeclarationYear: number): { proPlayer: ProPlayer; draftStock: number } => {
+    const overallRating = collegePlayer.attributes.OVR ?? 70;
+    const careerTouchdowns = (collegePlayer.stats.passTDs ?? 0) + (collegePlayer.stats.rushTDs ?? 0) + (collegePlayer.stats.recTDs ?? 0);
+    const championshipRings = 0;
+    const draftStock = Math.round((overallRating * 0.5) + (careerTouchdowns * 0.2) + (championshipRings * 0.3));
+
+    const proPlayer: ProPlayer = {
+        id: collegePlayer.id,
+        name: collegePlayer.name,
+        position: collegePlayer.position,
+        franchise: 'Draft Pending',
+        salary: 0,
+        role: 'Practice Squad',
+        stats: initialStats(),
+        attributes: collegePlayer.attributes,
+        legacy: [...collegePlayer.legacy, `Declared for draft in ${draftDeclarationYear}.`],
+    };
+
+    return { proPlayer, draftStock };
+};
+
+export const generateTokenizedMediaHeadline = (playerName: string, gameName: string, outcome: 'poor' | 'title' | 'breakout') => {
+    if (outcome === 'poor') return `${playerName} had a nightmarish performance in ${gameName}. Scouts are questioning if the next WV star has hit a ceiling.`;
+    if (outcome === 'title') return `From the hills of West Virginia to gridiron glory! ${playerName} captures a state title for their school in ${gameName}.`;
+    return `${playerName} is becoming the breakout name of the week in ${gameName}. Analysts are buzzing about the next big talent.`;
+};
+
+const createLegacyState = (): GameState['legacy'] => ({
+    features: WV_LEGACY_FEATURES,
+    activated: ['coal-grit', 'ssac-rules', 'weather-rng', 'school-records', 'recruiting-board', 'report-card', 'crowd-engine', 'newspaper', 'state-polls', 'legacy-score'],
+    weekEvent: 'Friday night is waiting.',
+    weather: 'Sunny',
+    travelFatigue: 0,
+    grit: 50,
+    crowdNoise: 50,
+    academicStanding: 3.2,
+    mediaHype: 10,
+    burnout: 0,
+    legacyScore: 0,
+    stateRank: 0,
+    recordBreakers: [],
+    schoolHistory: { titles: 0, allTimeWins: 0, retiredNumbers: [] },
+    recruitingBoard: [
+        { school: 'WVU', interest: 45, pipeline: true },
+        { school: 'Marshall', interest: 35, pipeline: true },
+        { school: 'Virginia Tech', interest: 20, pipeline: false },
+        { school: 'Penn State', interest: 10, pipeline: false },
+    ],
+    headlines: [],
+});
+
+const ensureLegacyState = (gameState: GameState): GameState['legacy'] => {
+    if (!gameState.legacy) gameState.legacy = createLegacyState();
+    return gameState.legacy;
+};
+
+export const migrateGameState = (gameState: GameState): GameState => {
+    ensureLegacyState(gameState);
+    gameState.recruitingHours ??= 100;
+    gameState.weeklyRecruitingHours ??= 100;
+    gameState.complianceInvestigations ??= 0;
+    gameState.careerArchive ??= [];
+    gameState.alumni ??= [];
+    gameState.facilities.stadium ??= { level: 1, cost: 25000 };
+    if (gameState.godMode) {
+        gameState.godMode.editAllPlayers ??= false;
+        gameState.godMode.maxPlayerDevelopment ??= false;
+        gameState.godMode.ignoreEligibility ??= false;
+        gameState.godMode.ovrTarget ??= 99;
+    }
+    const williamstown = gameState.teams.find(team => team.id === 202);
+    if (williamstown && (williamstown.roster.length === 0 || !williamstown.roster.some(player => player.name === 'Breck Allen'))) {
+        williamstown.roster = assignRosterStatuses(generateWilliamstownRoster());
+        updateVarsityDepthCharts(williamstown, gameState);
+        updateJVDepthCharts(williamstown);
+        williamstown.ovr = calculateTeamOvr(williamstown.roster);
+    }
+    const gabrielGibson = williamstown?.roster.find(player => player.name === 'Gabriel Gibson');
+    if (gabrielGibson && gabrielGibson.attributes.OVR > 54) {
+        const scale = 54 / gabrielGibson.attributes.OVR;
+        (Object.keys(gabrielGibson.attributes) as (keyof Player['attributes'])[]).forEach(attribute => {
+            if (attribute !== 'OVR' && attribute !== 'Potential') {
+                gabrielGibson.attributes[attribute] = Math.max(40, Math.min(99, Math.round(gabrielGibson.attributes[attribute] * scale)));
+            }
+        });
+        gabrielGibson.attributes.OVR = 54;
+        gabrielGibson.starRating = 3;
+    }
+    const needsRosterMigration = gameState.teams.some(team => team.roster.some(player => player.isVarsityBackup === undefined));
+    if (needsRosterMigration) {
+        gameState.teams.forEach(team => {
+            assignRosterStatuses(team.roster);
+            updateVarsityDepthCharts(team, gameState);
+            updateJVDepthCharts(team);
+            team.ovr = calculateTeamOvr(team.roster);
+        });
+    }
+    return gameState;
+};
+
 export const calculatePlayerOvr = (attributes: Player['attributes']): number => {
     // Make sure all attributes are numbers, default to a baseline if not
     const getAttr = (key: keyof Omit<Player['attributes'], 'OVR'>) => Number(attributes[key]) || 60;
@@ -38,13 +175,13 @@ export const calculatePlayerOvr = (attributes: Player['attributes']): number => 
 
 const mergeStats = (current: PlayerStats, game: Partial<PlayerStats>): PlayerStats => {
     const newStats: PlayerStats = { ...current };
+    const gamesPlayed = game.gamesPlayed ?? (Object.entries(game).some(([key, value]) => key !== 'gamesPlayed' && (value || 0) > 0) ? 1 : 0);
     for (const key in game) {
         const statKey = key as keyof PlayerStats;
+        if (statKey === 'gamesPlayed') continue;
         newStats[statKey] = (newStats[statKey] || 0) + (game[statKey] || 0);
     }
-    if (Object.values(game).some(v => v > 0)) {
-        newStats.gamesPlayed = (newStats.gamesPlayed || 0) + 1;
-    }
+    newStats.gamesPlayed = (current.gamesPlayed || 0) + gamesPlayed;
     return newStats;
 };
 
@@ -225,7 +362,7 @@ const checkMyCareerGoals = (gameState: GameState): GameState => {
 };
 
 
-export const applyGameResults = async (gameState: GameState, team1Id: number, team2Id: number, team1Score: number, team2Score: number, playerStats: Game['result']['playerStats'], isRivalry: boolean, playLog: string[], level: 'VARSITY' | 'JV' = 'VARSITY'): Promise<GameState> => {
+export const applyGameResults = async (gameState: GameState, team1Id: number, team2Id: number, team1Score: number, team2Score: number, playerStats: NonNullable<Game['result']>['playerStats'], isRivalry: boolean, playLog: string[], level: 'VARSITY' | 'JV' = 'VARSITY'): Promise<GameState> => {
     const isTeam1Win = team1Score > team2Score;
     const winnerId = isTeam1Win ? team1Id : team2Id;
     const loserId = isTeam1Win ? team2Id : team1Id;
@@ -264,7 +401,7 @@ export const applyGameResults = async (gameState: GameState, team1Id: number, te
             model: 'gemini-2.5-flash',
             contents: prompt,
         });
-        recap = response.text;
+        recap = response.text ?? 'A hard-fought game.';
       } catch (e: any) {
         // FIX: Check for rate limit errors (429) and suppress the console error if found.
         if (e.message && e.message.includes('"code":429')) {
@@ -344,6 +481,25 @@ export const applyGameResults = async (gameState: GameState, team1Id: number, te
             gameState.fanHappiness = Math.min(100, gameState.fanHappiness + 5);
         }
     }
+
+    const legacy = ensureLegacyState(gameState);
+    const userWon = winnerId === gameState.myTeamId && level === 'VARSITY';
+    const userPlayed = (team1Id === gameState.myTeamId || team2Id === gameState.myTeamId) && level === 'VARSITY';
+    if (userPlayed) {
+        const margin = Math.abs(team1Score - team2Score);
+        legacy.legacyScore += userWon ? 25 + (isRivalry ? 20 : 0) + (margin >= 21 ? 10 : 0) : -5;
+        legacy.mediaHype = Math.max(0, Math.min(100, legacy.mediaHype + (userWon ? 8 : -3) + (isRivalry ? 5 : 0)));
+        legacy.schoolHistory.allTimeWins += userWon ? 1 : 0;
+        legacy.activated = Array.from(new Set([...legacy.activated, userWon ? 'viral-highlights' : 'talk-radio', isRivalry ? 'region-tension' : 'newspaper', margin >= 21 ? 'national-spotlight' : 'prep-forums']));
+        if (userWon) {
+            legacy.recruitingBoard = legacy.recruitingBoard.map((school, index) => ({ ...school, interest: Math.min(100, school.interest + (index === 0 ? 6 : 3)) }));
+        }
+        const headline = userWon
+            ? `${winner.name} adds another chapter to the school record book.`
+            : `${loser.name} faces hard questions on local talk radio after the loss.`;
+        legacy.headlines.unshift(headline);
+        legacy.headlines = legacy.headlines.slice(0, 12);
+    }
     
     if (level === 'VARSITY') {
         const isUpset = loser.ovr > winner.ovr + 5;
@@ -418,6 +574,9 @@ export const updateRankings = (teams: Team[]): GameState['nationalRankings'] => 
     return sortedTeams.slice(0, 25).map((team, index) => ({ teamId: team.id, rank: index + 1 }));
 };
 
+export const isVarsityEligible = (player: Player): boolean => player.rosterStatus === 'VARSITY' || player.isVarsityBackup === true;
+export const isJVEligible = (player: Player): boolean => player.rosterStatus === 'JV' || player.isVarsityBackup === true;
+
 const getFilteredNationalLeaders = (teams: Team[], filter: (p: Player) => boolean, statType: 'season' | 'jv'): Record<string, { player: Player, teamName: string, value: number }[]> => {
     const statsKey = statType === 'season' ? 'seasonStats' : 'jvSeasonStats';
     const allPlayers = teams.flatMap(t => t.roster.filter(filter).map(p => ({ ...p, teamName: t.name })));
@@ -439,11 +598,30 @@ const getFilteredNationalLeaders = (teams: Team[], filter: (p: Player) => boolea
 
 
 export const getNationalLeaders = (teams: Team[]): Record<string, { player: Player, teamName: string, value: number }[]> => {
-    return getFilteredNationalLeaders(teams, p => p.rosterStatus === 'VARSITY', 'season');
+    return getFilteredNationalLeaders(teams, isVarsityEligible, 'season');
 };
 
 export const getJVNationalLeaders = (teams: Team[]): Record<string, { player: Player, teamName: string, value: number }[]> => {
-    return getFilteredNationalLeaders(teams, p => p.rosterStatus === 'JV', 'jv');
+    return getFilteredNationalLeaders(teams, isJVEligible, 'jv');
+};
+
+export const getPlayerRankings = (teams: Team[], level: 'VARSITY' | 'JV'): Record<string, { player: Player; teamName: string; score: number }[]> => {
+    const eligible = level === 'VARSITY' ? isVarsityEligible : isJVEligible;
+    const statsKey = level === 'VARSITY' ? 'seasonStats' : 'jvSeasonStats';
+    const players = teams.flatMap(team => team.roster.filter(eligible).map(player => ({ player, teamName: team.name })));
+    const production = (player: Player) => {
+        const stats = player[statsKey];
+        return stats.passYds * 0.08 + stats.rushYds * 0.12 + stats.recYds * 0.1 + (stats.passTDs + stats.rushTDs + stats.recTDs) * 18 + stats.tackles * 2 + stats.sacks * 8 + stats.ints * 12;
+    };
+    const boards: Record<string, (entry: { player: Player; teamName: string }) => number> = {
+        [level === 'VARSITY' ? 'WVSSAC State Board' : 'WVSSAC JV Board']: ({ player }) => production(player) * 0.7 + player.attributes.OVR * 4,
+        [level === 'VARSITY' ? 'MaxPreps Performance Index' : 'MaxPreps JV Watch']: ({ player }) => production(player),
+        [level === 'VARSITY' ? '247Sports Prospect Board' : '247Sports Underclass Board']: ({ player }) => player.attributes.OVR * 5 + (player.starRating || Math.ceil(player.attributes.OVR / 20)) * 25 + player.attributes.Potential,
+    };
+    return Object.fromEntries(Object.entries(boards).map(([source, score]) => [source, players
+        .map(entry => ({ ...entry, score: Math.round(score(entry)) }))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 10)]));
 };
 
 
@@ -452,7 +630,7 @@ export const calculateAwardRaces = (teams: Team[]): Record<string, { player: Pla
 
     const createRace = (pos: Position[], sortFn: (p: Player) => number) => {
         return allPlayers
-            .filter(({ player }) => pos.includes(player.position) && player.rosterStatus === 'VARSITY')
+            .filter(({ player }) => pos.includes(player.position) && isVarsityEligible(player))
             .sort((a, b) => sortFn(b.player) - sortFn(a.player))
             .slice(0, 5);
     };
@@ -500,6 +678,22 @@ const generateAttributes = (position: Position, year: Player['year']) => {
 
 export const generatePlayer = (position: Position, year: Player['year'], nameOverride?: string): Player => {
   const attributes = generateAttributes(position, year);
+    const globalPlayerId = crypto.randomUUID();
+    const arcadeAttributes = {
+        Speed: Math.max(1, Math.min(10, Math.round(attributes.Speed / 10))),
+        Strength: Math.max(1, Math.min(10, Math.round(attributes.Strength / 10))),
+        Skill: Math.max(1, Math.min(10, Math.round((attributes.Catch + attributes.Pass + attributes.Consistency) / 30))),
+        Stamina: Math.max(1, Math.min(10, Math.round(attributes.Stamina / 10))),
+    };
+    const simAttributes = {
+        Acceleration: Math.round((attributes.Speed + attributes.Consistency) / 2),
+        Elusiveness: Math.round((attributes.Speed + attributes.Catch) / 2),
+        ThrowPower: Math.round((attributes.Pass + attributes.Strength) / 2),
+        DeepAccuracy: attributes.Pass,
+        PressCoverage: Math.round((attributes.Speed + attributes.Tackle) / 2),
+        BlockShedding: Math.round((attributes.Strength + attributes.Tackle) / 2),
+        InjuryResistance: Math.round((attributes.Stamina + attributes.Consistency) / 2),
+    };
   const traits: PlayerTrait[] = [];
   if (rand(1, 100) <= 10) traits.push('Clutch');
   if (rand(1, 100) <= 10) traits.push('Injury Prone');
@@ -508,9 +702,15 @@ export const generatePlayer = (position: Position, year: Player['year'], nameOve
 
   return {
     id: crypto.randomUUID(),
+    globalPlayerId,
     name: nameOverride || generateName(),
     position,
     year,
+    starRating: Math.max(1, Math.min(5, Math.ceil(attributes.OVR / 20))),
+    hometownPride: rand(55, 95),
+    arcadeAttributes,
+    simAttributes,
+    collegeInterestList: [],
     attributes,
     seasonStats: initialStats(),
     jvSeasonStats: initialStats(),
@@ -524,7 +724,9 @@ export const generatePlayer = (position: Position, year: Player['year'], nameOve
     gpa: rand(22, 38) / 10,
     isSuspended: 0,
     stringer: 0,
+    jvStringer: 0,
     rosterStatus: 'JV', // Default to JV, will be promoted later
+    isVarsityBackup: false,
     xp: 0,
     xpToNextLevel: 1000,
     skillPoints: 0,
@@ -533,65 +735,107 @@ export const generatePlayer = (position: Position, year: Player['year'], nameOve
 
 // --- Custom Roster for Williamstown ---
 const WILLIAMSTOWN_ROSTER_RAW_DATA: { name: string; year: Player['year']; positions: Position[] }[] = [
-    // 8th Graders (as Freshmen)
-    { name: 'Landry Bunch', year: 'FR', positions: ['QB', 'DB'] },
-    { name: 'Jaxon Holloway', year: 'FR', positions: ['WR', 'DB'] },
-    { name: 'Cam Roush', year: 'FR', positions: ['RB'] },
-    { name: 'Brayden Richards', year: 'FR', positions: ['TE'] },
-    { name: 'Case Williams', year: 'FR', positions: ['RB'] }, // FB mapped to RB
-    { name: 'Garret Nestor', year: 'FR', positions: ['OL'] },
-    { name: 'Kofi Kwarteng', year: 'FR', positions: ['WR'] },
-    // From Table
-    { name: 'Josh Shamblin', year: 'SO', positions: ['WR', 'DB'] },
-    { name: 'Jenner Burge', year: 'SR', positions: ['TE', 'LB'] },
-    { name: 'Jack Moore', year: 'SO', positions: ['RB', 'LB'] },
-    { name: 'Mason Kern', year: 'JR', positions: ['WR', 'LB'] },
-    { name: 'Trenton Hall', year: 'SO', positions: ['WR', 'LB'] },
-    { name: 'Carson Haines', year: 'SR', positions: ['WR', 'DB'] },
-    { name: 'Breck Allen', year: 'SO', positions: ['QB', 'DB'] },
-    { name: 'Jackson Kerr', year: 'SR', positions: ['RB', 'LB'] },
-    { name: 'Owen Lefebure', year: 'FR', positions: ['QB', 'DB'] },
-    { name: 'JT Amrine', year: 'SO', positions: ['WR', 'DB'] },
-    { name: 'Jackson Fulton', year: 'SO', positions: ['RB', 'DB'] },
-    { name: 'Tyrell Miller', year: 'SO', positions: ['WR', 'DB'] },
-    { name: 'Mason Mcdonald', year: 'FR', positions: ['WR', 'DB'] },
-    { name: 'Julian Williamson', year: 'FR', positions: ['RB', 'DB'] },
-    { name: 'Konner Adkins', year: 'FR', positions: ['WR', 'LB'] },
-    { name: 'Carter Hoops', year: 'JR', positions: ['RB', 'LB'] },
-    { name: 'Jacob Maclver', year: 'SO', positions: ['RB', 'LB'] },
-    { name: 'JP Strobl', year: 'FR', positions: ['RB', 'LB'] },
-    { name: 'Daniel Cunningham', year: 'FR', positions: ['RB', 'DB'] },
-    { name: 'Ethan Morrison', year: 'SO', positions: ['WR', 'DB'] },
-    { name: 'Evan Bailey', year: 'FR', positions: ['WR', 'DL'] },
-    { name: 'William Casto', year: 'FR', positions: ['TE', 'LB'] },
-    { name: 'Landon Smith', year: 'FR', positions: ['WR', 'DB'] },
-    { name: 'Connor Bailey', year: 'SO', positions: ['RB', 'LB'] },
-    { name: 'Lincoln Knapp', year: 'FR', positions: ['TE', 'LB'] },
-    { name: 'Landon Ritchie', year: 'FR', positions: ['TE', 'LB'] },
-    { name: 'Myles Matheny', year: 'SR', positions: ['WR', 'LB'] },
-    { name: 'Garrett Bunn', year: 'FR', positions: ['RB', 'LB'] },
-    { name: 'Carson Sutton', year: 'FR', positions: ['RB', 'LB'] },
-    { name: 'Miles Flanagin', year: 'JR', positions: ['OL', 'DL'] },
-    { name: 'Charles Ellison', year: 'FR', positions: ['OL', 'DL'] },
-    { name: 'Wyatt Ridgway', year: 'SO', positions: ['OL', 'DL'] },
-    { name: 'Gage Casto', year: 'JR', positions: ['OL', 'DL'] },
-    { name: 'Jacob Carsey', year: 'FR', positions: ['OL', 'DL'] },
-    { name: 'Colin Jones', year: 'SO', positions: ['OL', 'LB'] },
-    { name: 'Christian Hoosier', year: 'JR', positions: ['OL', 'DL'] },
-    { name: 'Jaden Brooks', year: 'JR', positions: ['OL', 'LB'] },
-    { name: 'Tresstin Neill', year: 'SO', positions: ['OL', 'DL'] },
-    { name: 'Xavier Graeber', year: 'FR', positions: ['K/P'] },
-    { name: 'Hunter Mason', year: 'FR', positions: ['OL', 'DL'] },
-    { name: 'Zackary Sheppard', year: 'JR', positions: ['OL', 'DL'] },
-    { name: 'Gavin Martin', year: 'SR', positions: ['OL', 'DL'] },
-    { name: 'Christian Stull', year: 'SO', positions: ['OL', 'DL'] },
-    { name: 'Isaac Harshbarger', year: 'FR', positions: ['OL', 'DL'] },
-    { name: 'Zayden Jacobs', year: 'FR', positions: ['OL', 'DL'] },
-    { name: 'Blake Brown', year: 'SR', positions: ['OL', 'DL'] },
-    { name: 'Dominick Thomas', year: 'FR', positions: ['RB', 'LB'] },
-    { name: 'Gabriel Gibson', year: 'FR', positions: ['TE', 'LB'] },
-    { name: 'AJ Ayers', year: 'FR', positions: ['WR', 'LB'] },
+    { name: 'Brayden Richards', year: 'FR', positions: ['OL', 'DL'] },
+    { name: 'Breck Allen', year: 'JR', positions: ['QB', 'DB'] },
+    { name: 'Carson Sutton', year: 'SO', positions: ['RB', 'LB'] },
+    { name: 'Carter Hoops', year: 'SR', positions: ['RB', 'LB'] },
+    { name: 'Case Williams', year: 'FR', positions: ['RB', 'LB'] },
+    { name: 'Charlie Ellison', year: 'SO', positions: ['OL', 'DL'] },
+    { name: 'Christian Hoosier', year: 'SR', positions: ['DL', 'OL'] },
+    { name: 'Christian Stull', year: 'JR', positions: ['OL'] },
+    { name: 'Colin Jones', year: 'JR', positions: ['OL', 'DL'] },
+    { name: 'Connor Bailey', year: 'JR', positions: ['RB', 'DB'] },
+    { name: 'Daniel Cunningham', year: 'SO', positions: ['RB', 'DB'] },
+    { name: 'Dom Thomas', year: 'SO', positions: ['RB', 'LB'] },
+    { name: 'Dominic Robison', year: 'FR', positions: ['RB', 'LB'] },
+    { name: 'Drew Bright', year: 'FR', positions: ['RB', 'LB'] },
+    { name: 'Gabriel Gibson', year: 'SO', positions: ['TE', 'LB'] },
+    { name: 'Gage Casto', year: 'SR', positions: ['OL', 'DL'] },
+    { name: 'Garrett Nestor', year: 'FR', positions: ['OL', 'DL'] },
+    { name: 'Hunter Mason', year: 'SO', positions: ['DL', 'OL'] },
+    { name: 'Isaac Harshbarger', year: 'SO', positions: ['OL', 'DL'] },
+    { name: 'JP Strobl', year: 'SO', positions: ['TE', 'LB'] },
+    { name: 'Jack Moore', year: 'JR', positions: ['RB', 'LB'] },
+    { name: 'Jackson Fulton', year: 'JR', positions: ['RB', 'WR'] },
+    { name: 'Jacob MacIver', year: 'JR', positions: ['OL', 'DL'] },
+    { name: 'Jaden Brooks', year: 'SR', positions: ['OL', 'DL'] },
+    { name: 'John Amrine', year: 'JR', positions: ['WR', 'DB'] },
+    { name: 'Josh Shamblin', year: 'JR', positions: ['WR', 'DB'] },
+    { name: 'Julian Williamson', year: 'SO', positions: ['WR', 'DB'] },
+    { name: 'Kofi Kwarteng', year: 'FR', positions: ['WR', 'DB'] },
+    { name: 'Landon Ritchie', year: 'SO', positions: ['TE', 'DL'] },
+    { name: 'Landon Russell', year: 'SO', positions: ['WR', 'DB'] },
+    { name: 'Landon Smith', year: 'SO', positions: ['WR', 'DB'] },
+    { name: 'Landry Bunch', year: 'FR', positions: ['QB', 'WR'] },
+    { name: 'Lincoln Knapp', year: 'SO', positions: ['TE', 'LB'] },
+    { name: 'Mason Kern', year: 'SR', positions: ['WR', 'LB'] },
+    { name: 'Mason McDonald', year: 'SO', positions: ['WR', 'DB'] },
+    { name: 'Miles Flanagin', year: 'SR', positions: ['OL', 'DL'] },
+    { name: 'Owen Lefebure', year: 'SO', positions: ['QB', 'DB'] },
+    { name: 'Trenton Hall', year: 'JR', positions: ['WR', 'LB'] },
+    { name: 'Tresstin Neill', year: 'JR', positions: ['OL'] },
+    { name: 'Tyrell Miller', year: 'JR', positions: ['WR', 'DB'] },
+    { name: 'William Casto', year: 'SO', positions: ['TE', 'LB'] },
+    { name: 'Wyatt Ridgway', year: 'JR', positions: ['DL', 'OL'] },
 ];
+
+const WILLIAMSTOWN_PLAYER_PROFILES: Record<string, Pick<Player, 'jerseyNumber' | 'height' | 'weight' | 'highlightViews' | 'followers'>> = {
+    'Brayden Richards': { jerseyNumber: '7', height: "5'8\"", weight: 195, highlightViews: 0, followers: 0 },
+    'Breck Allen': { jerseyNumber: '7', height: "5'11\"", weight: 173, highlightViews: 0, followers: 0 },
+    'Carson Sutton': { jerseyNumber: '32', height: "6'0\"", weight: 176, highlightViews: 0, followers: 0 },
+    'Carter Hoops': { jerseyNumber: '2', height: "5'11\"", weight: 180, highlightViews: 0, followers: 0 },
+    'Case Williams': { jerseyNumber: '26', height: "5'8\"", weight: 165, highlightViews: 0, followers: 0 },
+    'Charlie Ellison': { jerseyNumber: '51', height: "5'8\"", weight: 181, highlightViews: 0, followers: 0 },
+    'Christian Hoosier': { jerseyNumber: '56', height: "6'2\"", weight: 240, highlightViews: 0, followers: 0 },
+    'Christian Stull': { jerseyNumber: '68', height: "5'10\"", weight: 205, highlightViews: 0, followers: 0 },
+    'Colin Jones': { jerseyNumber: '55', height: "6'1\"", weight: 240, highlightViews: 0, followers: 0 },
+    'Connor Bailey': { jerseyNumber: '8', height: "5'10\"", weight: 155, highlightViews: 0, followers: 0 },
+    'Daniel Cunningham': { jerseyNumber: '21', height: "5'7\"", weight: 139, highlightViews: 0, followers: 0 },
+    'Dom Thomas': { jerseyNumber: '23', height: "5'9\"", weight: 170, highlightViews: 0, followers: 0 },
+    'Dominic Robison': { jerseyNumber: '20', height: "5'5\"", weight: 150, highlightViews: 0, followers: 0 },
+    'Drew Bright': { jerseyNumber: '13', height: "6'0\"", weight: 160, highlightViews: 0, followers: 0 },
+    'Gabriel Gibson': { jerseyNumber: '84', height: "5'10\"", weight: 141, highlightViews: 0, followers: 0 },
+    'Gage Casto': { jerseyNumber: '53', height: "5'8\"", weight: 197, highlightViews: 0, followers: 0 },
+    'Garrett Nestor': { jerseyNumber: '77', height: "5'7\"", weight: 220, highlightViews: 0, followers: 0 },
+    'Hunter Mason': { jerseyNumber: '0', height: "5'9\"", weight: 188, highlightViews: 0, followers: 0 },
+    'Isaac Harshbarger': { jerseyNumber: '70', height: "6'0\"", weight: 200, highlightViews: 0, followers: 0 },
+    'JP Strobl': { jerseyNumber: '22', height: "6'1\"", weight: 200, highlightViews: 0, followers: 0 },
+    'Jack Moore': { jerseyNumber: '3', height: "6'1\"", weight: 195, highlightViews: 0, followers: 0 },
+    'Jackson Fulton': { jerseyNumber: '11', height: "6'0\"", weight: 165, highlightViews: 0, followers: 0 },
+    'Jacob MacIver': { jerseyNumber: '58', height: "5'10\"", weight: 171, highlightViews: 0, followers: 0 },
+    'Jaden Brooks': { jerseyNumber: '78', height: "5'6\"", weight: 201, highlightViews: 0, followers: 0 },
+    'John Amrine': { jerseyNumber: '10', height: "6'0\"", weight: 160, highlightViews: 0, followers: 0 },
+    'Josh Shamblin': { jerseyNumber: '1', height: "5'10\"", weight: 149, highlightViews: 0, followers: 0 },
+    'Julian Williamson': { jerseyNumber: '14', height: "5'4\"", weight: 130, highlightViews: 0, followers: 0 },
+    'Kofi Kwarteng': { jerseyNumber: '80', height: "5'10\"", weight: 135, highlightViews: 0, followers: 0 },
+    'Landon Ritchie': { jerseyNumber: '35', height: "6'1\"", weight: 190, highlightViews: 0, followers: 0 },
+    'Landon Russell': { jerseyNumber: '28', height: "5'3\"", weight: 106, highlightViews: 0, followers: 0 },
+    'Landon Smith': { jerseyNumber: '6', height: "5'9\"", weight: 145, highlightViews: 0, followers: 0 },
+    'Landry Bunch': { jerseyNumber: '19', height: "5'10\"", weight: 145, highlightViews: 0, followers: 0 },
+    'Lincoln Knapp': { jerseyNumber: '17', height: "5'11\"", weight: 185, highlightViews: 0, followers: 0 },
+    'Mason Kern': { jerseyNumber: '4', height: "6'0\"", weight: 164, highlightViews: 0, followers: 0 },
+    'Mason McDonald': { jerseyNumber: '0', height: "5'9\"", weight: 126, highlightViews: 0, followers: 0 },
+    'Miles Flanagin': { jerseyNumber: '50', height: "6'0\"", weight: 229, highlightViews: 0, followers: 0 },
+    'Owen Lefebure': { jerseyNumber: '9', height: "5'9\"", weight: 150, highlightViews: 0, followers: 0 },
+    'Trenton Hall': { jerseyNumber: '5', height: "5'9\"", weight: 148, highlightViews: 0, followers: 0 },
+    'Tresstin Neill': { jerseyNumber: '59', height: "5'9\"", weight: 201, highlightViews: 0, followers: 0 },
+    'Tyrell Miller': { jerseyNumber: '12', height: "6'4\"", weight: 160, highlightViews: 0, followers: 0 },
+    'William Casto': { jerseyNumber: '24', height: "5'11\"", weight: 154, highlightViews: 0, followers: 0 },
+    'Wyatt Ridgway': { jerseyNumber: '52', height: "5'10\"", weight: 199, highlightViews: 0, followers: 0 },
+};
+
+const WILLIAMSTOWN_RATING_OVERRIDES: Record<string, number> = {
+    'Christian Hoosier': 96,
+    'Breck Allen': 94,
+    'Colin Jones': 88,
+    'Tyrell Miller': 88,
+    'Mason Kern': 87,
+    'Daniel Cunningham': 84,
+    'JP Strobl': 84,
+    'Case Williams': 78,
+    'Gabriel Gibson': 54,
+    'Jaden Brooks': 58,
+};
 
 const generateWilliamstownRoster = (): Player[] => {
     const roster: Player[] = [];
@@ -601,22 +845,37 @@ const generateWilliamstownRoster = (): Player[] => {
 
     data.forEach(playerData => {
         let assignedPosition: Position;
-        if (playerData.positions.length === 1) {
-            assignedPosition = playerData.positions[0];
-        } else {
-            const pos1 = playerData.positions[0];
-            const pos2 = playerData.positions[1];
-            if (counts[pos1] <= counts[pos2]) {
-                assignedPosition = pos1;
-            } else {
-                assignedPosition = pos2;
-            }
-        }
+        // The source roster may list multiple football positions, but the game
+        // stores one primary position so players are never duplicated in depth charts.
+        assignedPosition = playerData.positions[0];
         counts[assignedPosition]++;
-        roster.push(generatePlayer(assignedPosition, playerData.year, playerData.name));
+        const player = generatePlayer(assignedPosition, playerData.year, playerData.name);
+        Object.assign(player, WILLIAMSTOWN_PLAYER_PROFILES[player.name]);
+        const targetOvr = WILLIAMSTOWN_RATING_OVERRIDES[player.name];
+        if (targetOvr) {
+            const scale = targetOvr / Math.max(1, player.attributes.OVR);
+            Object.keys(player.attributes).forEach(key => {
+                const attribute = key as keyof Player['attributes'];
+                if (attribute !== 'OVR' && attribute !== 'Potential') {
+                    player.attributes[attribute] = Math.max(40, Math.min(99, Math.round(player.attributes[attribute] * scale)));
+                }
+            });
+            player.attributes.OVR = targetOvr;
+            player.starRating = Math.max(1, Math.min(5, Math.ceil(targetOvr / 20)));
+        }
+        roster.push(player);
     });
 
     return roster;
+};
+
+const generateFreshman = (): Player => generatePlayer(choice(['QB', 'RB', 'WR', 'TE', 'OL', 'DL', 'LB', 'DB', 'K/P'] as Position[]), 'FR');
+
+const refillRosterWithFreshmen = (team: Team): void => {
+    const targetRosterSize = team.id === 202 ? 42 : 48;
+    while (team.roster.length < targetRosterSize) {
+        team.roster.push(generateFreshman());
+    }
 };
 
 export const generateRoster = (): Player[] => {
@@ -636,7 +895,7 @@ export const generateRoster = (): Player[] => {
 };
 
 export const calculateTeamOvr = (roster: Player[]): number => {
-    const varsityRoster = roster.filter(p => p.rosterStatus === 'VARSITY');
+    const varsityRoster = roster.filter(isVarsityEligible);
     if (varsityRoster.length === 0) return 0;
     const topPlayers = varsityRoster.sort((a, b) => b.attributes.OVR - a.attributes.OVR).slice(0, 22);
     if (topPlayers.length === 0) return 0;
@@ -645,14 +904,25 @@ export const calculateTeamOvr = (roster: Player[]): number => {
 };
 
 const assignRosterStatuses = (roster: Player[]): Player[] => {
-    const yearOrder: Record<Player['year'], number> = { 'SR': 4, 'JR': 3, 'SO': 2, 'FR': 1 };
-    roster.sort((a,b) => {
-        if(yearOrder[b.year] !== yearOrder[a.year]) return yearOrder[b.year] - yearOrder[a.year];
-        return b.attributes.OVR - a.attributes.OVR;
+    const starterSlots: Record<Position, number> = { QB: 1, RB: 2, WR: 3, TE: 1, OL: 5, DL: 4, LB: 3, DB: 4, 'K/P': 1 };
+    const positions: Position[] = ['QB', 'RB', 'WR', 'TE', 'OL', 'DL', 'LB', 'DB', 'K/P'];
+    roster.forEach(player => {
+        player.rosterStatus = 'JV';
+        player.isVarsityBackup = false;
+        player.stringer = 0;
+        player.jvStringer = 0;
     });
 
-    roster.forEach((player, index) => {
-        player.rosterStatus = index < 44 ? 'VARSITY' : 'JV';
+    positions.forEach(position => {
+        const positionPlayers = roster
+            .filter(player => player.position === position)
+            .sort((a, b) => b.attributes.OVR - a.attributes.OVR);
+        positionPlayers.slice(0, starterSlots[position]).forEach((player, index) => {
+            player.rosterStatus = 'VARSITY';
+            player.stringer = index + 1;
+        });
+        const backup = positionPlayers[starterSlots[position]];
+        if (backup && backup.attributes.OVR >= 75) backup.isVarsityBackup = true;
     });
 
     return roster;
@@ -664,7 +934,7 @@ const updateVarsityDepthCharts = (team: Team, gameState: GameState): Team => {
     const yearOrder: Record<Player['year'], number> = { 'SR': 4, 'JR': 3, 'SO': 2, 'FR': 1 };
     
     positions.forEach(pos => {
-        team.roster.filter(p => p.position === pos && p.rosterStatus === 'VARSITY')
+        team.roster.filter(p => p.position === pos && isVarsityEligible(p))
             .sort((a,b) => {
                 if (a.isPlayerCharacter && gameState.godMode?.autoStart) return -1;
                 if (b.isPlayerCharacter && gameState.godMode?.autoStart) return 1;
@@ -683,10 +953,10 @@ const updateVarsityDepthCharts = (team: Team, gameState: GameState): Team => {
 const updateJVDepthCharts = (team: Team): Team => {
     const positions: Position[] = ['QB', 'RB', 'WR', 'TE', 'OL', 'DL', 'LB', 'DB', 'K/P'];
     positions.forEach(pos => {
-        team.roster.filter(p => p.position === pos && p.rosterStatus === 'JV')
+        team.roster.filter(p => p.position === pos && isJVEligible(p))
             .sort((a,b) => b.attributes.OVR - a.attributes.OVR)
             .forEach((player, index) => {
-                player.stringer = index + 1;
+                player.jvStringer = index + 1;
             });
     });
     return team;
@@ -694,8 +964,33 @@ const updateJVDepthCharts = (team: Team): Team => {
 
 export const generateTeam = (id: number, name: string, wvClass: WVClass): Team => {
     const isPowerhouse = POWERHOUSE_TEAMS.includes(id);
-    let roster = id === 201 ? generateWilliamstownRoster() : generateRoster();
+    let roster = id === 202 ? generateWilliamstownRoster() : generateRoster();
     roster = assignRosterStatuses(roster);
+    if (id === 202) {
+        const caseWilliams = roster.find(player => player.name === 'Case Williams');
+        if (caseWilliams) {
+            caseWilliams.rosterStatus = 'JV';
+            caseWilliams.isVarsityBackup = false;
+        }
+        const jvStarters = ['Daniel Cunningham', 'JP Strobl'];
+        jvStarters.forEach(name => {
+            const player = roster.find(candidate => candidate.name === name);
+            if (player) player.rosterStatus = 'VARSITY';
+        });
+        const varsityNames = ['Daniel Cunningham', 'JP Strobl', 'Tyrell Miller', 'Christian Hoosier', 'Breck Allen', 'Miles Flanagin', 'Colin Jones', 'Jack Moore', 'Carter Hoops', 'Mason Kern'];
+        varsityNames.forEach(name => {
+            const player = roster.find(candidate => candidate.name === name);
+            if (player) {
+                player.rosterStatus = 'VARSITY';
+                player.isVarsityBackup = false;
+            }
+        });
+        const julian = roster.find(player => player.name === 'Julian Williamson');
+        if (julian) {
+            julian.rosterStatus = 'JV';
+            julian.isVarsityBackup = true;
+        }
+    }
 
     let team: Team = {
         id,
@@ -705,26 +1000,32 @@ export const generateTeam = (id: number, name: string, wvClass: WVClass): Team =
         record: { wins: 0, losses: 0 },
         confRecord: { wins: 0, losses: 0 },
         class: wvClass,
+        district: WV_TEAM_DISTRICTS[id],
         rivalId: RIVALRIES[id] || undefined,
         prestige: rand(isPowerhouse ? 75 : 50, isPowerhouse ? 95 : 80),
         chemistry: rand(60, 85),
+        classTitleStreak: 0,
     };
     // Dummy GameState for initial depth chart
     const dummyGs = { godMode: null } as GameState;
     team = updateVarsityDepthCharts(team, dummyGs);
     team = updateJVDepthCharts(team);
     team.ovr = calculateTeamOvr(team.roster);
+    const classBonus: Record<WVClass, number> = { A: 0, AA: 3, AAA: 6, AAAA: 9 };
+    team.ovr = Math.min(99, team.ovr + classBonus[wvClass]);
     if(isPowerhouse) team.ovr = Math.min(99, team.ovr + rand(2,5));
     return team;
 };
 
-export const generateSchedule = (teams: Team[]): Record<number, Game[]> => {
+export const generateSchedule = (teams: Team[], season = 1): Record<number, Game[]> => {
     const schedule: Record<number, Game[]> = {};
     teams.forEach(t => (schedule[t.id] = []));
 
-    const classes: WVClass[] = ['AAA', 'AA', 'A'];
+    const classes: WVClass[] = ['AAAA', 'AAA', 'AA', 'A'];
     classes.forEach(c => {
         let classTeams = teams.filter(t => t.class === c);
+        const rotation = ((season - 1) * 3) % Math.max(1, classTeams.length);
+        classTeams = [...classTeams.slice(rotation), ...classTeams.slice(0, rotation)];
         if (classTeams.length < 2) return;
         
         if (classTeams.length % 2 !== 0) {
@@ -756,8 +1057,50 @@ export const generateSchedule = (teams: Team[]): Record<number, Game[]> => {
         }
     });
 
+    // Keep most games inside a classification, but rotate a few crossover
+    // games each season so teams cannot farm the same class-only schedule.
+    for (const week of [2, 6, 9]) {
+        const usedTeams = new Set<number>();
+        const candidates = teams.filter(team => {
+            const game = schedule[team.id].find(candidate => candidate.week === week);
+            return Boolean(game);
+        });
+        for (let index = (season + week) % 2; index + 1 < candidates.length; index += 2) {
+            const firstTeam = candidates[index];
+            const secondTeam = candidates[index + 1];
+            const firstGame = schedule[firstTeam.id].find(game => game.week === week)!;
+            const secondGame = schedule[secondTeam.id].find(game => game.week === week)!;
+            const firstOpponent = firstGame.opponentId;
+            const secondOpponent = secondGame.opponentId;
+            if (usedTeams.has(firstTeam.id) || usedTeams.has(secondTeam.id) || firstTeam.class === secondTeam.class || firstOpponent === secondTeam.id || secondOpponent === firstTeam.id) continue;
+            const firstReturnGame = schedule[firstOpponent]?.find(game => game.week === week && game.opponentId === firstTeam.id);
+            const secondReturnGame = schedule[secondOpponent]?.find(game => game.week === week && game.opponentId === secondTeam.id);
+            if (!firstReturnGame || !secondReturnGame) continue;
+            firstGame.opponentId = secondOpponent;
+            secondReturnGame.opponentId = firstTeam.id;
+            secondGame.opponentId = firstOpponent;
+            firstReturnGame.opponentId = secondTeam.id;
+            firstGame.isRivalryGame = false;
+            secondGame.isRivalryGame = false;
+            usedTeams.add(firstTeam.id);
+            usedTeams.add(secondTeam.id);
+        }
+    }
+
     Object.values(schedule).forEach(s => s.sort((a, b) => a.week - b.week));
 
+    return schedule;
+};
+
+const generateJVSchedule = (teams: Team[], season = 1): Record<number, Game[]> => {
+    const schedule = generateSchedule(teams, season);
+    Object.values(schedule).forEach(games => {
+        games.splice(8);
+        games.forEach(game => {
+            game.level = 'JV';
+            game.playoffRound = undefined;
+        });
+    });
     return schedule;
 };
 
@@ -787,6 +1130,71 @@ const generateStaffMarket = (): Staff[] => {
     return staff;
 };
 
+const buildAlumniSnapshot = (teams: Team[], season = 1): AlumniRecord[] => {
+    const records: AlumniRecord[] = [];
+    teams.forEach(team => {
+        const topPlayers = [...team.roster].sort((a, b) => (b.attributes.OVR || 0) - (a.attributes.OVR || 0)).slice(0, 3);
+        topPlayers.forEach((player, index) => {
+            records.push({
+                globalPlayerId: player.globalPlayerId || player.id,
+                playerName: player.name,
+                position: player.position,
+                highSchoolTeam: team.name,
+                graduationSeason: season + index,
+                destination: index === 0 ? `College: ${team.name}` : 'Program pipeline',
+                status: index === 0 ? 'College' : 'Working',
+                awards: player.traits.length > 0 ? [player.traits[0]] : [],
+                collegeStats: player.collegeCareerStats || initialStats(),
+            });
+        });
+    });
+    return records.slice(0, 18);
+};
+
+const createCollegeLeague = (selectedCollegeName: string): CollegeGameState => {
+    const schoolNames = [
+        selectedCollegeName, 'Marshall', 'WVU', 'Pitt', 'Virginia Tech', 'Ohio State',
+        'Penn State', 'Clemson', 'Alabama', 'Texas', 'LSU', 'Georgia', 'Miami', 'App State',
+        'Kent State', 'BGSU', 'James Madison'
+    ];
+
+    const teams: CollegeTeam[] = schoolNames.map((name, index) => ({
+        id: `${name}-${index}`,
+        name,
+        ovr: 70 + (index % 8) * 3,
+        roster: Array.from({ length: 18 }, (_, i) => {
+            const pos: Position[] = ['QB', 'RB', 'WR', 'TE', 'OL', 'DL', 'LB', 'DB'];
+            const player = generatePlayer(pos[i % pos.length], i < 4 ? 'FR' : i < 9 ? 'SO' : i < 13 ? 'JR' : 'SR');
+            player.attributes.OVR = clampMetric(68 + index * 2 + i, 0, 99);
+            return player;
+        }),
+        prestige: 60 + index * 3,
+        conference: index < 6 ? 'Power 5' : 'G5',
+        record: { wins: 0, losses: 0 },
+        confRecord: { wins: 0, losses: 0 },
+    }));
+
+    return {
+        season: 'FR',
+        week: 1,
+        teams,
+        conferences: [{ name: 'Power 5', teams: ['WVU-0', 'Marshall-1'] }, { name: 'G5', teams: ['App State-13', 'Kent State-14'] }],
+        schedule: {},
+        nationalRankings: teams.map((team, idx) => ({ teamId: team.id, rank: idx + 1 })),
+        playoffTeams: teams.slice(0, 4).map(team => team.id),
+        nationalChampion: null,
+        trophyCase: [],
+        sponsors: [],
+        news: [],
+        awards: [],
+        depthChart: teams[0].roster.slice(0, 8).map(player => `${player.name} - ${player.position}`),
+        academicGpa: 3.2,
+        interviewScore: 50,
+        interviewCompleted: false,
+        draftStock: 0,
+    };
+};
+
 export const initializeGameWorld = (godModeUnlocked: boolean): GameState => {
     const teams: Team[] = [];
     (Object.keys(WV_TEAMS) as WVClass[]).forEach(wvClass => {
@@ -796,8 +1204,7 @@ export const initializeGameWorld = (godModeUnlocked: boolean): GameState => {
     });
 
     const schedule = generateSchedule(teams);
-    const jvSchedule = JSON.parse(JSON.stringify(schedule)); 
-    Object.values(jvSchedule).flat().forEach((game: Game) => game.level = 'JV');
+    const jvSchedule = generateJVSchedule(teams);
 
 
     const initialCoach: Coach = {
@@ -832,11 +1239,12 @@ export const initializeGameWorld = (godModeUnlocked: boolean): GameState => {
             training: { level: 1, cost: 25000 },
             rehab: { level: 1, cost: 25000 },
             tutoring: { level: 1, cost: 25000 },
+            stadium: { level: 1, cost: 25000 },
         },
         nationalRankings: updateRankings(teams),
         playoffBracket: null,
         tocBracket: [],
-        classChampions: { 'A': null, 'AA': null, 'AAA': null },
+        classChampions: { 'A': null, 'AA': null, 'AAA': null, 'AAAA': null },
         tocChampion: null,
         lastGameResult: null,
         gameLog: [],
@@ -855,6 +1263,11 @@ export const initializeGameWorld = (godModeUnlocked: boolean): GameState => {
         myStrategy: { offense: 'Balanced', defense: '4-3 Defense' },
         trophyCase: [],
         recruitingPoints: 100,
+        recruitingHours: 100,
+        weeklyRecruitingHours: 100,
+        complianceInvestigations: 0,
+        careerArchive: [],
+        alumni: [],
         coach: initialCoach,
         schoolPrestige: 70,
         hallOfFame: [],
@@ -866,7 +1279,8 @@ export const initializeGameWorld = (godModeUnlocked: boolean): GameState => {
             isEnabled: true, unlimitedFunds: false, maxFacilities: false, perfectAcademics: false, perfectMorale: false,
             maxCoaching: false, perfectRecruiting: false, forceWinGames: false, unlimitedStamina: false, infiniteSkillPoints: false,
             canEditPlayers: false, canTransferAnytime: false, autoCrazyStats: false, autoStart: false, makeMyPlayer99: false, makeMyTeam99: false,
-            noInjuries: false, revealAllRecruitRatings: false
+            noInjuries: false, revealAllRecruitRatings: false, editAllPlayers: false,
+            maxPlayerDevelopment: false, ignoreEligibility: false, ovrTarget: 99
         } : null,
         activeGame: null,
         transferPortal: [],
@@ -877,6 +1291,8 @@ export const initializeGameWorld = (godModeUnlocked: boolean): GameState => {
         commitmentPhase: 'NONE',
         lastReadNewsCount: 0,
         collegeGameState: null,
+        proCareer: null,
+        legacy: createLegacyState(),
     };
 };
 
@@ -920,7 +1336,7 @@ export const initializeMyCareerWithExistingPlayer = (playerId: string, gameState
     return newState;
 };
 
-export const simulateGame = async (gameState: GameState, team1Id: number, team2Id: number): Promise<{ team1Score: number, team2Score: number, playerStats: Game['result']['playerStats'] }> => {
+export const simulateGame = async (gameState: GameState, team1Id: number, team2Id: number, level: 'VARSITY' | 'JV' = 'VARSITY'): Promise<{ team1Score: number, team2Score: number, playerStats: NonNullable<Game['result']>['playerStats'] }> => {
     const team1 = gameState.teams.find(t => t.id === team1Id)!;
     const team2 = gameState.teams.find(t => t.id === team2Id)!;
 
@@ -965,7 +1381,7 @@ export const simulateGame = async (gameState: GameState, team1Id: number, team2I
     
     const generateStatsForTeam = (team: Team, score: number, overrides: Record<string, Partial<PlayerStats>> = {}): Record<string, Partial<PlayerStats>> => {
         const stats: Record<string, Partial<PlayerStats>> = JSON.parse(JSON.stringify(overrides));
-        const roster = team.roster.filter(p => p.rosterStatus === 'VARSITY' && p.isInjured === 0 && p.isSuspended === 0 && !overrides[p.id]);
+        const roster = team.roster.filter(p => (level === 'VARSITY' ? isVarsityEligible(p) : isJVEligible(p)) && p.isInjured === 0 && p.isSuspended === 0 && !overrides[p.id]);
         if (roster.length === 0 && Object.keys(stats).length === 0) return {};
 
         let totalTouchdowns = Math.floor(score / 7);
@@ -978,12 +1394,12 @@ export const simulateGame = async (gameState: GameState, team1Id: number, team2I
         totalTouchdowns = Math.max(0, totalTouchdowns);
         totalYards = Math.max(0, totalYards);
 
-        const getPlayer = (pos: Position, stringer = 1) => roster.find(p => p.position === pos && p.stringer === stringer);
+        const getPlayer = (pos: Position, stringer = 1) => roster.find(p => p.position === pos && (level === 'VARSITY' ? p.stringer : p.jvStringer) === stringer);
 
         const qb = getPlayer('QB');
         const rb1 = getPlayer('RB');
         const rb2 = getPlayer('RB', 2);
-        const wrs = roster.filter(p => p.position === 'WR' || p.position === 'TE').sort((a,b) => a.stringer - b.stringer);
+        const wrs = roster.filter(p => p.position === 'WR' || p.position === 'TE').sort((a,b) => (level === 'VARSITY' ? a.stringer : a.jvStringer || 0) - (level === 'VARSITY' ? b.stringer : b.jvStringer || 0));
         const defenders = roster.filter(p => ['DL', 'LB', 'DB'].includes(p.position));
 
         const rushRatio = 0.4;
@@ -1101,6 +1517,11 @@ export const simulateGame = async (gameState: GameState, team1Id: number, team2I
         power += (team.chemistry - 50) * 0.2; // Chemistry impact
         if (isUserTeam) {
             power += gameState.facilities.coaching.level * 2; // Coaching facility impact
+            const legacy = ensureLegacyState(gameState);
+            power += (legacy.grit - 50) * 0.08;
+            if (legacy.weather === 'Mud') power += gameState.myStrategy.offense === 'Run Heavy' ? 5 : -3;
+            if (legacy.weather === 'Fog' || legacy.weather === 'Sleet') power -= 2;
+            power -= legacy.travelFatigue * 0.05;
         }
         return power;
     };
@@ -1113,11 +1534,11 @@ export const simulateGame = async (gameState: GameState, team1Id: number, team2I
     let t1Score = rand(7, 42);
     let t2Score = rand(7, 42);
 
-    const scoreAdjustment = Math.pow(Math.abs(powerDiff), 1.2) * (powerDiff > 0 ? 1 : -1) * 0.5;
+    const scoreAdjustment = Math.pow(Math.abs(powerDiff), 1.1) * (powerDiff > 0 ? 1 : -1) * 0.14;
     t1Score += scoreAdjustment;
     t2Score -= scoreAdjustment;
 
-    if (rand(1, 100) <= 5) { // 5% chance of a major swing
+    if (rand(1, 100) <= 11) { // Strong teams remain favored, but upsets are possible
         const upsetFactor = rand(10, 20);
         if (t1Power < t2Power) t1Score += upsetFactor;
         else t2Score += upsetFactor;
@@ -1126,7 +1547,7 @@ export const simulateGame = async (gameState: GameState, team1Id: number, team2I
     const finalT1Score = Math.max(0, Math.round(t1Score));
     const finalT2Score = Math.max(0, Math.round(t2Score));
 
-    const playerStats: Game['result']['playerStats'] = { myTeam: {}, opponentTeam: {} };
+    const playerStats: NonNullable<Game['result']>['playerStats'] = { myTeam: {}, opponentTeam: {} };
     playerStats.myTeam = generateStatsForTeam(team1, finalT1Score);
     playerStats.opponentTeam = generateStatsForTeam(team2, finalT2Score);
 
@@ -1149,8 +1570,9 @@ const evaluateMyCareerPlayerStatus = (gState: GameState): { newState: GameState,
     let message: InboxMessage | null = null;
     let notification: string | undefined = undefined;
 
-    if (player.rosterStatus === 'JV' && player.attributes.OVR > 68) {
+    if (player.rosterStatus === 'JV' && player.attributes.OVR > 75) {
         player.rosterStatus = 'VARSITY';
+        player.isVarsityBackup = false;
         rosterChanged = true;
         message = {
             id: crypto.randomUUID(),
@@ -1166,6 +1588,7 @@ const evaluateMyCareerPlayerStatus = (gState: GameState): { newState: GameState,
     }
     else if (player.rosterStatus === 'VARSITY' && player.attributes.OVR < 65 && player.stringer > 2) {
         player.rosterStatus = 'JV';
+        player.isVarsityBackup = false;
         rosterChanged = true;
         message = {
             id: crypto.randomUUID(),
@@ -1194,11 +1617,12 @@ const evaluateMyCareerPlayerStatus = (gState: GameState): { newState: GameState,
 
 const generatePlayoffBracket = (teams: Team[]): Record<WVClass, PlayoffBracket> => {
     const bracket: Record<WVClass, PlayoffBracket> = { 
+        'AAAA': { quarterfinals: [], semifinals: [], final: null },
         'AAA': { quarterfinals: [], semifinals: [], final: null }, 
         'AA': { quarterfinals: [], semifinals: [], final: null }, 
         'A': { quarterfinals: [], semifinals: [], final: null } 
     };
-    const classes: WVClass[] = ['AAA', 'AA', 'A'];
+    const classes: WVClass[] = ['AAAA', 'AAA', 'AA', 'A'];
     
     classes.forEach(c => {
         const classTeams = teams.filter(t => t.class === c)
@@ -1221,7 +1645,7 @@ const generatePlayoffBracket = (teams: Team[]): Record<WVClass, PlayoffBracket> 
 };
 
 const calculateAndSetJVAwards = (gameState: GameState): GameState => {
-    const allPlayers = gameState.teams.flatMap(t => t.roster.filter(p => p.rosterStatus === 'JV'));
+    const allPlayers = gameState.teams.flatMap(t => t.roster.filter(isJVEligible));
     if (allPlayers.length === 0) return gameState;
     
     const getWinner = (pos: Position[], sortFn: (p: Player) => number): Player | null => {
@@ -1249,16 +1673,17 @@ const calculateAndSetJVAwards = (gameState: GameState): GameState => {
         }
     });
     
-    if (bestJVCoachTeam) {
-        const coachName = (bestJVCoachTeam.id === gameState.myTeamId) ? gameState.coach.name : `Coach of ${bestJVCoachTeam.name}`;
-        gameState.jvSeasonAwards.coachOfTheYear = { name: coachName, teamName: bestJVCoachTeam.name };
+    const winningJVCoachTeam = bestJVCoachTeam as Team | null;
+    if (winningJVCoachTeam) {
+        const coachName = (winningJVCoachTeam.id === gameState.myTeamId) ? gameState.coach.name : `Coach of ${winningJVCoachTeam.name}`;
+        gameState.jvSeasonAwards.coachOfTheYear = { name: coachName, teamName: winningJVCoachTeam.name };
     }
 
     return gameState;
 };
 
 const calculateAndSetVarsityAwards = (gameState: GameState): GameState => {
-    const allPlayers = gameState.teams.flatMap(t => t.roster.filter(p => p.rosterStatus === 'VARSITY'));
+    const allPlayers = gameState.teams.flatMap(t => t.roster.filter(isVarsityEligible));
     if (allPlayers.length === 0) return gameState;
 
     const getWinner = (pos: Position[], sortFn: (p: Player) => number): Player | null => {
@@ -1321,10 +1746,11 @@ const calculateAndSetVarsityAwards = (gameState: GameState): GameState => {
         }
     });
 
-    if (bestCoachTeam) {
-        const coachName = (bestCoachTeam.id === gameState.myTeamId) ? gameState.coach.name : `Coach of ${bestCoachTeam.name}`;
-        gameState.seasonAwards.coachOfTheYear = { name: coachName, teamName: bestCoachTeam.name };
-        if (bestCoachTeam.id === gameState.myTeamId) {
+    const winningCoachTeam = bestCoachTeam as Team | null;
+    if (winningCoachTeam) {
+        const coachName = (winningCoachTeam.id === gameState.myTeamId) ? gameState.coach.name : `Coach of ${winningCoachTeam.name}`;
+        gameState.seasonAwards.coachOfTheYear = { name: coachName, teamName: winningCoachTeam.name };
+        if (winningCoachTeam.id === gameState.myTeamId) {
             gameState.trophyCase.push({
                 season: gameState.season,
                 award: 'Coach of the Year',
@@ -1504,6 +1930,29 @@ const handlePlayoffAdvancement = (gameState: GameState, week: number): GameState
                 gameState.classChampions[c] = bracket.final.winnerId;
                 champions.push(bracket.final.winnerId);
                 const team = gameState.teams.find(t => t.id === bracket.final!.winnerId);
+                gameState.teams.filter(candidate => candidate.class === c && candidate.id !== bracket.final!.winnerId).forEach(candidate => {
+                    candidate.classTitleStreak = 0;
+                });
+                if (team) {
+                    team.classTitleStreak = (team.classTitleStreak || 0) + 1;
+                    const classOrder: WVClass[] = ['A', 'AA', 'AAA', 'AAAA'];
+                    const classIndex = classOrder.indexOf(team.class);
+                    if (team.classTitleStreak >= 3 && classIndex < classOrder.length - 1) {
+                        const oldClass = team.class;
+                        team.class = classOrder[classIndex + 1];
+                        team.classTitleStreak = 0;
+                        gameState.inbox.push({
+                            id: crypto.randomUUID(),
+                            week: gameState.week,
+                            season: gameState.season,
+                            from: 'WVSSAC',
+                            subject: 'Classification Promotion',
+                            body: `${team.name} has won three straight Class ${oldClass} championships and has been promoted to Class ${team.class}. The competition gets tougher next season.`,
+                            read: false,
+                            type: 'GENERAL',
+                        });
+                    }
+                }
                 if (team && team.id === gameState.myTeamId) {
                     gameState.trophyCase.push({ season: gameState.season, award: `Class ${c} Champions` });
                     gameState.coach.championships++;
@@ -1621,7 +2070,7 @@ export const getTeamStats = (team: Team): Record<string, number> => {
 export const generateDynamicScoutingReport = async (gameState: GameState, opponentId: number): Promise<ScoutingReport> => {
     const opponent = gameState.teams.find(t => t.id === opponentId)!;
     const bestPlayers = [...opponent.roster]
-        .filter(p => p.rosterStatus === 'VARSITY')
+        .filter(isVarsityEligible)
         .sort((a,b) => b.attributes.OVR - a.attributes.OVR)
         .slice(0,3);
 
@@ -1647,7 +2096,7 @@ export const generateDynamicScoutingReport = async (gameState: GameState, oppone
                 contents: prompt,
                 config: { responseMimeType: 'application/json' }
             });
-            const tactic = JSON.parse(response.text.replace(/```json|```/g, '').trim());
+            const tactic = JSON.parse((response.text ?? '{}').replace(/```json|```/g, '').trim());
             report.tactic = tactic;
         } catch(e) {
             console.error("Failed to generate AI scouting report", e);
@@ -1659,7 +2108,7 @@ export const generateDynamicScoutingReport = async (gameState: GameState, oppone
 
 export const upgradeFacility = (gameState: GameState, facility: keyof GameState['facilities']): GameState => {
     const fac = gameState.facilities[facility];
-    if (gameState.funds >= fac.cost && fac.level < 5) {
+    if (gameState.funds >= fac.cost && fac.level < 10) {
         gameState.funds -= fac.cost;
         fac.level++;
         fac.cost *= 2;
@@ -1676,6 +2125,38 @@ export const signRecruit = (gameState: GameState, recruitId: string): GameState 
     return { ...gameState };
 };
 
+export const executeRecruitingAction = (gState: GameState, recruitId: string, action: RecruitingAction): { newState: GameState; notification: string } => {
+    const gameState = JSON.parse(JSON.stringify(gState)) as GameState;
+    const recruit = gameState.recruits.find(candidate => candidate.id === recruitId);
+    if (!recruit) return { newState: gameState, notification: 'Recruiting target not found.' };
+
+    const actionData: Record<RecruitingAction, { cost: number; min: number; max: number; label: string }> = {
+        Send_Text: { cost: 5, min: 2, max: 5, label: 'Text sent' },
+        Contact_Family: { cost: 15, min: 6, max: 14, label: 'Family contacted' },
+        In_Home_Visit: { cost: 25, min: 12, max: 24, label: 'In-home visit completed' },
+        NIL_Promise: { cost: 35, min: 18, max: 32, label: 'NIL promise made' },
+    };
+    const details = actionData[action];
+    if (gameState.recruitingHours < details.cost) {
+        return { newState: gameState, notification: `Need ${details.cost} recruiting hours.` };
+    }
+
+    gameState.recruitingHours -= details.cost;
+    recruit.collegeInterestList = recruit.collegeInterestList || [];
+    let interest = recruit.collegeInterestList.find(entry => entry.collegeName === 'Your Program');
+    if (!interest) {
+        interest = { collegeName: 'Your Program', interestLevel: 0, motivation: action === 'Contact_Family' ? 'Family' : 'Program Prestige' } as CollegeInterest;
+        recruit.collegeInterestList.push(interest);
+    }
+    interest.interestLevel = Math.min(100, interest.interestLevel + rand(details.min, details.max) + Math.floor((gameState.facilities.training.level - 1) * 1.5));
+    if (action === 'NIL_Promise' && rand(1, 100) <= 15) {
+        gameState.complianceInvestigations++;
+        gameState.fanHappiness = Math.max(0, gameState.fanHappiness - 10);
+        return { newState: gameState, notification: `${details.label}. SSAC compliance investigation opened.` };
+    }
+    return { newState: gameState, notification: `${details.label}. Interest is now ${interest.interestLevel}%.` };
+};
+
 export const prepareNextSeason = (gState: GameState): GameState => {
     const gameState = JSON.parse(JSON.stringify(gState));
     
@@ -1684,7 +2165,9 @@ export const prepareNextSeason = (gState: GameState): GameState => {
         team.roster.forEach((player: Player) => {
             if (player.year === 'SR') return; // Handled by graduation
             
-            const progression = Math.floor(player.attributes.Potential / 10) - 4 + rand(0, 2);
+            const ageBonus = player.year === 'FR' ? 2 : player.year === 'SO' ? 1 : 0;
+            const varsityBonus = player.rosterStatus === 'VARSITY' ? 1 : 0;
+            const progression = Math.max(0, Math.floor(player.attributes.Potential / 12) - 2 + ageBonus + varsityBonus + rand(0, 2));
             Object.keys(player.attributes).forEach(key => {
                 const attr = key as keyof Player['attributes'];
                 if (attr !== 'OVR' && attr !== 'Potential') {
@@ -1698,6 +2181,50 @@ export const prepareNextSeason = (gState: GameState): GameState => {
     // Graduation and Roster update
     let myPlayerGraduated = false;
     gameState.teams.forEach((team: Team) => {
+        team.roster.filter((player: Player) => player.year === 'SR').forEach((senior: Player) => {
+            if (gameState.myTeamId && team.id !== gameState.myTeamId) {
+                return;
+            }
+            const productionScore = getPlayerStatScore(senior) + senior.careerStats.passTDs * 5 + senior.careerStats.rushTDs * 5 + senior.careerStats.recTDs * 5;
+            const offerCount = senior.attributes.OVR >= 84 && productionScore > 650 ? 3 : senior.attributes.OVR >= 78 && productionScore > 300 ? 2 : senior.attributes.OVR >= 70 ? 1 : 0;
+            const offerPool = ALL_COLLEGES
+                .filter(college => {
+                    if (offerCount === 0) return false;
+                    if (senior.attributes.OVR >= 84 && productionScore > 650) return true;
+                    if (senior.attributes.OVR >= 78 && productionScore > 300) return college.tier !== 'D1-FBS';
+                    return college.tier === 'D2' || college.tier === 'D3' || college.tier === 'JUCO';
+                })
+                .sort((a, b) => b.prestige - a.prestige)
+                .slice(0, offerCount);
+            senior.collegeOffers = offerPool.map(college => ({
+                id: crypto.randomUUID(),
+                collegeName: college.collegeName,
+                tier: college.tier,
+                prestige: college.prestige,
+            }));
+            gameState.careerArchive.push({
+                globalPlayerId: senior.globalPlayerId || senior.id,
+                playerName: senior.name,
+                highSchoolStats: senior.careerStats,
+                awards: [],
+                finalStarRating: senior.starRating || Math.max(1, Math.min(5, Math.ceil(senior.attributes.OVR / 20))),
+            });
+            const destinationOffer = senior.collegeOffers?.length
+                ? senior.collegeOffers[(senior.name.length + gameState.season) % senior.collegeOffers.length]
+                : null;
+            const earnsCollege = Boolean(destinationOffer) && rand(1, 100) <= (senior.attributes.OVR >= 84 ? 72 : senior.attributes.OVR >= 78 ? 58 : 42);
+            const destination = earnsCollege ? `College: ${destinationOffer!.collegeName}` : 'Working / Local Program';
+            gameState.alumni.push({
+                globalPlayerId: senior.globalPlayerId || senior.id,
+                playerName: senior.name,
+                position: senior.position,
+                highSchoolTeam: team.name,
+                graduationSeason: gameState.season,
+                destination,
+                status: earnsCollege ? 'College' : 'Working',
+                awards: [],
+            });
+        });
         if (gameState.myPlayerId && team.roster.some(p => p.id === gameState.myPlayerId && p.year === 'SR')) {
             myPlayerGraduated = true;
         }
@@ -1708,6 +2235,7 @@ export const prepareNextSeason = (gState: GameState): GameState => {
             p.seasonStats = initialStats();
             p.jvSeasonStats = initialStats();
         });
+        refillRosterWithFreshmen(team);
     });
 
     const myTeam = gameState.teams.find((t: Team) => t.id === gameState.myTeamId);
@@ -1727,7 +2255,9 @@ export const prepareNextSeason = (gState: GameState): GameState => {
                 currentStamina: 100,
                 isSuspended: 0,
                 stringer: 0,
+                jvStringer: 0,
                 rosterStatus: 'JV',
+                isVarsityBackup: false,
             };
             myTeam.roster.push(newPlayer);
         });
@@ -1739,6 +2269,7 @@ export const prepareNextSeason = (gState: GameState): GameState => {
     gameState.isOffseason = false;
     gameState.signedRecruits = [];
     gameState.recruitingPoints = 100;
+    gameState.recruitingHours = gameState.weeklyRecruitingHours;
     gameState.playoffBracket = null;
     gameState.tocBracket = [];
     gameState.isEliminated = false;
@@ -1752,10 +2283,8 @@ export const prepareNextSeason = (gState: GameState): GameState => {
         team.record = { wins: 0, losses: 0 };
     });
 
-    gameState.schedule = generateSchedule(gameState.teams);
-    const jvSchedule = JSON.parse(JSON.stringify(gameState.schedule)); 
-    Object.values(jvSchedule).flat().forEach((game: Game) => game.level = 'JV');
-    gameState.jvSchedule = jvSchedule;
+    gameState.schedule = generateSchedule(gameState.teams, gameState.season);
+    gameState.jvSchedule = generateJVSchedule(gameState.teams, gameState.season);
     gameState.nationalRankings = updateRankings(gameState.teams);
 
     // MyCareer specific logic
@@ -1771,6 +2300,9 @@ export const prepareNextSeason = (gState: GameState): GameState => {
                 collegeCommitted: gameState.committedCollege?.collegeName,
                 trophies: gameState.trophyCase,
                 careerStats: finalPlayerState?.careerStats,
+                position: finalPlayerState?.position,
+                attributes: finalPlayerState?.attributes,
+                globalPlayerId: finalPlayerState?.globalPlayerId,
             };
         } else {
              const player = gameState.teams.flatMap((t: Team) => t.roster).find((p: Player) => p.id === gameState.myPlayerId);
@@ -1785,14 +2317,26 @@ export const prepareNextSeason = (gState: GameState): GameState => {
 
 export const handleSpendSkillPoint = (gameState: GameState, attr: keyof Player['attributes']): GameState => {
     if (gameState.gameMode !== 'MY_CAREER' || !gameState.myPlayerId) return gameState;
-    const myTeam = gameState.teams.find(t => t.id === gameState.myTeamId);
-    if (!myTeam) return gameState;
-    const player = myTeam.roster.find(p => p.id === gameState.myPlayerId);
-    if (player && player.skillPoints && player.skillPoints > 0) {
-        player.skillPoints--;
+    const player = gameState.teams.flatMap(team => team.roster).find(candidate => candidate.id === gameState.myPlayerId);
+    const infiniteSkillPoints = gameState.godMode?.isEnabled && gameState.godMode.infiniteSkillPoints;
+    if (player && ((player.skillPoints || 0) > 0 || infiniteSkillPoints) && attr !== 'OVR' && attr !== 'Potential') {
+        if (!infiniteSkillPoints) player.skillPoints!--;
         player.attributes[attr] = Math.min(99, player.attributes[attr] + 1);
         player.attributes.OVR = calculatePlayerOvr(player.attributes);
     }
+    return { ...gameState };
+};
+
+export const upgradeDynastyPlayer = (gameState: GameState, playerId: string, attr: keyof Player['attributes']): GameState => {
+    if (gameState.gameMode !== 'DYNASTY' || attr === 'OVR' || attr === 'Potential') return gameState;
+    const team = gameState.teams.find(candidate => candidate.id === gameState.myTeamId);
+    const player = team?.roster.find(candidate => candidate.id === playerId);
+    const cost = 5000 + (player?.attributes[attr] || 0) * 250;
+    if (!player || player.attributes[attr] >= 99 || (!gameState.godMode?.unlimitedFunds && gameState.funds < cost)) return gameState;
+    if (!gameState.godMode?.unlimitedFunds) gameState.funds -= cost;
+    player.attributes[attr] = Math.min(99, player.attributes[attr] + 1);
+    player.attributes.OVR = calculatePlayerOvr(player.attributes);
+    if (team) team.ovr = calculateTeamOvr(team.roster);
     return { ...gameState };
 };
 
@@ -1800,26 +2344,28 @@ export const handlePractice = (gameState: GameState, type: string): { newState: 
     if (gameState.gameMode !== 'MY_CAREER' || !gameState.myPlayerId || gameState.practiceSessions <= 0) {
         return { newState: gameState, notification: "No practice sessions left." };
     }
-    const myTeam = gameState.teams.find(t => t.id === gameState.myTeamId)!;
-    const player = myTeam.roster.find(p => p.id === gameState.myPlayerId)!;
+    const player = gameState.teams.flatMap(team => team.roster).find(candidate => candidate.id === gameState.myPlayerId);
+    if (!player) return { newState: gameState, notification: "Player not found." };
     
     gameState.practiceSessions--;
     let notification = '';
     
     if (type === 'drills') {
-        player.xp = (player.xp || 0) + 250;
-        notification = "+250 XP earned!";
+        player.xp = (player.xp || 0) + 500;
+        notification = "+500 XP earned from focused drills!";
     } else if (type === 'film') {
         player.attributes.Consistency = Math.min(99, player.attributes.Consistency + 1);
         notification = "Consistency +1!";
     }
 
-    if (player.xp! >= player.xpToNextLevel!) {
-        player.xp -= player.xpToNextLevel!;
-        player.xpToNextLevel! *= 1.2;
+    let levelUps = 0;
+    while ((player.xp || 0) >= (player.xpToNextLevel || 1000)) {
+        player.xp = (player.xp || 0) - (player.xpToNextLevel || 1000);
+        player.xpToNextLevel = Math.ceil((player.xpToNextLevel || 1000) * 1.15);
         player.skillPoints = (player.skillPoints || 0) + 1;
-        notification += " You leveled up! +1 Skill Point.";
+        levelUps++;
     }
+    if (levelUps > 0) notification += ` ${levelUps} level-up${levelUps > 1 ? 's' : ''}! +${levelUps} Skill Point${levelUps > 1 ? 's' : ''}.`;
     player.attributes.OVR = calculatePlayerOvr(player.attributes);
 
     return { newState: { ...gameState }, notification };
@@ -1843,6 +2389,7 @@ export const movePlayerRosterStatus = (gameState: GameState, playerId: string): 
     if (team) {
         const player = team.roster.find(p => p.id === playerId)!;
         player.rosterStatus = player.rosterStatus === 'VARSITY' ? 'JV' : 'VARSITY';
+        player.isVarsityBackup = false;
         updateVarsityDepthCharts(team, gameState);
         updateJVDepthCharts(team);
         team.ovr = calculateTeamOvr(team.roster);
@@ -2018,36 +2565,76 @@ export const startGame = (gameState: GameState, myTeamId: number, opponentId: nu
 };
 
 export const resolvePlay = async (gameState: GameState, play: CustomOffensivePlay | CustomDefensivePlay): Promise<GameState> => {
-    // This is a simplified placeholder
     if (!gameState.activeGame) return gameState;
     
     const activeGame = gameState.activeGame;
-    const yardsGained = rand(-5, 20);
-    const newYardLine = activeGame.yardLine + yardsGained;
-    
-    activeGame.playLog.push(`${play.name} resulted in a ${yardsGained} yard gain.`);
-    activeGame.time -= rand(10, 30);
-    
-    if (newYardLine >= 100) {
-        // Touchdown
-        activeGame.playerScore += 7;
-        activeGame.yardLine = 25;
-        activeGame.possession = 'opponent'; // Simplified
-    } else {
+    const isPlayerOffense = activeGame.possession === 'player';
+    const isOffensivePlay = 'type' in play && (play.type === 'Run' || play.type === 'Pass');
+    const playerTeam = gameState.teams.find(team => team.id === activeGame.playerTeamId);
+    const opponent = gameState.teams.find(team => team.id === activeGame.opponentId);
+    const playerPower = (playerTeam?.ovr || 70) + activeGame.momentum * 0.08;
+    const opponentPower = (opponent?.ovr || 70) - activeGame.momentum * 0.08;
+    const matchup = Math.round((playerPower - opponentPower) / 8);
+    const explosiveChance = isPlayerOffense && isOffensivePlay ? 12 + matchup : 8 - matchup;
+    const turnoverChance = isPlayerOffense && isOffensivePlay ? 4 - Math.floor(activeGame.momentum / 40) : 3;
+    const isTurnover = rand(1, 100) <= Math.max(1, turnoverChance);
+    const yardsGained = isTurnover ? 0 : rand(isPlayerOffense ? -4 : -3, isPlayerOffense ? 12 + matchup : 10 - matchup);
+    const isExplosive = !isTurnover && rand(1, 100) <= Math.max(4, explosiveChance);
+    const finalYards = isExplosive ? Math.max(yardsGained, rand(15, 32)) : yardsGained;
+    const newYardLine = Math.max(1, Math.min(99, activeGame.yardLine + (isPlayerOffense ? finalYards : -finalYards)));
+    const side = isPlayerOffense ? playerTeam?.name || 'Your offense' : opponent?.name || 'Opponent offense';
+
+    activeGame.playLog.push(isTurnover
+        ? `${side}: ${play.name} ... TURNOVER!`
+        : `${side}: ${play.name} ${finalYards >= 0 ? `gains ${finalYards}` : `loses ${Math.abs(finalYards)}`} yard${Math.abs(finalYards) === 1 ? '' : 's'}.`);
+    activeGame.time -= rand(12, 32);
+
+    if (isTurnover) {
+        activeGame.possession = isPlayerOffense ? 'opponent' : 'player';
+        activeGame.yardLine = isPlayerOffense ? Math.max(15, 100 - activeGame.yardLine) : Math.min(85, 100 - activeGame.yardLine);
+        activeGame.down = 1;
+        activeGame.distance = 10;
+        activeGame.momentum = Math.max(-100, Math.min(100, activeGame.momentum + (isPlayerOffense ? -18 : 18)));
+    } else if (isPlayerOffense) {
         activeGame.yardLine = newYardLine;
-        activeGame.distance -= yardsGained;
-        if (activeGame.distance <= 0) {
+        activeGame.distance -= finalYards;
+        if (newYardLine >= 100 - 1) {
+            activeGame.playerScore += 7;
+            activeGame.playLog.push(`${playerTeam?.name || 'Your team'} scores a touchdown!`);
+            activeGame.yardLine = 25;
+            activeGame.possession = 'opponent';
             activeGame.down = 1;
             activeGame.distance = 10;
+            activeGame.momentum = Math.min(100, activeGame.momentum + 25);
+        } else if (activeGame.distance <= 0) {
+            activeGame.down = 1;
+            activeGame.distance = Math.min(10, 100 - activeGame.yardLine);
+            activeGame.momentum = Math.min(100, activeGame.momentum + 7);
         } else {
             activeGame.down++;
+        }
+    } else {
+        activeGame.yardLine = newYardLine;
+        if (newYardLine <= 1) {
+            activeGame.opponentScore += 7;
+            activeGame.playLog.push(`${opponent?.name || 'The opponent'} scores a touchdown.`);
+            activeGame.yardLine = 25;
+            activeGame.possession = 'player';
+            activeGame.down = 1;
+            activeGame.distance = 10;
+            activeGame.momentum = Math.max(-100, activeGame.momentum - 25);
+        } else {
+            activeGame.possession = 'player';
+            activeGame.down = 1;
+            activeGame.distance = 10;
+            activeGame.momentum = Math.max(-100, activeGame.momentum - 7);
         }
     }
 
     if (activeGame.down > 4) {
-        // Turnover on downs
-        activeGame.possession = 'opponent';
-        activeGame.yardLine = 100 - activeGame.yardLine;
+        activeGame.playLog.push(isPlayerOffense ? 'Turnover on downs.' : 'Defensive stop on fourth down.');
+        activeGame.possession = isPlayerOffense ? 'opponent' : 'player';
+        activeGame.yardLine = Math.max(10, 100 - activeGame.yardLine);
         activeGame.down = 1;
         activeGame.distance = 10;
     }
@@ -2070,51 +2657,415 @@ export const simToEndOfGame = async (gameState: GameState): Promise<GameState> =
     const myTeamId = gameState.activeGame.playerTeamId;
     const oppId = gameState.activeGame.opponentId;
     
-    const { team1Score, team2Score, playerStats } = await simulateGame(gameState, myTeamId, oppId);
+    const activeGame = gameState.activeGame;
+    const simulatedStats = await simulateGame(gameState, myTeamId, oppId);
+    let team1Score = activeGame.playerScore;
+    let team2Score = activeGame.opponentScore;
+    if (team1Score === team2Score) {
+        team1Score += rand(0, 1) * 7;
+        team2Score += team1Score === activeGame.playerScore ? 7 : 0;
+    }
+    const playerStats = simulatedStats.playerStats;
     
     const finalState = await applyGameResults(gameState, myTeamId, oppId, team1Score, team2Score, playerStats, false, gameState.activeGame.playLog);
     finalState.activeGame = null;
     return finalState;
 };
 
+const applyStateIntegrityChecks = (gameState: GameState): GameState => {
+    gameState.funds = Math.max(0, gameState.funds);
+    gameState.recruitingPoints = clampMetric(gameState.recruitingPoints, 0, 1000);
+    gameState.legacy.mediaHype = clampMetric(gameState.legacy.mediaHype, 0, 1000);
+    const activePlayerIds = new Set(gameState.teams.flatMap(team => team.roster.map(player => player.globalPlayerId || player.id)));
+    const myTeam = gameState.teams.find(team => team.id === gameState.myTeamId);
+    const seenAlumni = new Set<string>();
+    gameState.alumni = (gameState.alumni || [])
+        .filter(record => {
+            if (!record.playerName || !record.highSchoolTeam || !record.destination) return false;
+            if (myTeam && record.highSchoolTeam !== myTeam.name) return false;
+            if (activePlayerIds.has(record.globalPlayerId)) return false;
+            if (record.destination === 'Program pipeline' || record.graduationSeason > gameState.season) return false;
+            if (seenAlumni.has(record.globalPlayerId)) return false;
+            seenAlumni.add(record.globalPlayerId);
+            return true;
+        })
+        .slice(-120);
+
+    if (gameState.teams) {
+        gameState.teams.forEach(team => {
+            team.roster.forEach(player => {
+                (Object.keys(player.attributes) as (keyof Player['attributes'])[]).forEach(attr => {
+                    if (typeof player.attributes[attr] === 'number') {
+                        player.attributes[attr] = clampMetric(player.attributes[attr] as number, 0, 99);
+                    }
+                });
+            });
+        });
+    }
+
+    return gameState;
+};
+
 export const transitionToCollegeCareer = (gameState: GameState): GameState => {
-    // Simplified transition
-    gameState.gameMode = 'COLLEGE_CAREER';
-    const collegeTeam: CollegeTeam = {
-        id: gameState.committedCollege!.collegeName,
-        name: gameState.committedCollege!.collegeName,
-        ovr: 85,
-        roster: [], // Add player
-        prestige: gameState.committedCollege!.prestige,
-        conference: "Big 12",
-        record: { wins: 0, losses: 0 },
-        confRecord: { wins: 0, losses: 0 },
+    applyStateIntegrityChecks(gameState);
+
+    const myPlayer = gameState.teams.flatMap(t => t.roster).find(p => p.id === gameState.myPlayerId) ?? null;
+    const collegeOffer = gameState.committedCollege || gameState.collegeOffers[0] || {
+        id: crypto.randomUUID(),
+        collegeName: 'WVU',
+        tier: 'D1-FBS' as const,
+        prestige: 85,
     };
-    const player = gameState.teams.flatMap(t => t.roster).find(p => p.id === gameState.myPlayerId)!;
+
+    const highSchoolSnapshot: HighSchoolPlayer = {
+        id: myPlayer?.id || gameState.myPlayerId || crypto.randomUUID(),
+        name: myPlayer?.name || gameState.careerSummary?.name || 'Player',
+        position: myPlayer?.position || gameState.careerSummary?.position || 'QB',
+        highSchoolName: 'West Virginia High School',
+        hype: Math.max(0, Math.min(1000, gameState.legacy.mediaHype || 250)),
+        legacy: [
+            `${myPlayer?.name || 'Player'} completed the WVSSAC arc.`,
+            `State reputation: ${gameState.legacy.stateRank || 1}`,
+        ],
+        recruitmentTier: 'Tier 3',
+        stats: { ...initialStats(), ...myPlayer?.careerStats },
+        attributes: { ...(myPlayer?.attributes || { OVR: 70, Speed: 70, Strength: 70, Stamina: 70, Tackle: 60, Catch: 60, Pass: 70, Block: 60, Consistency: 70, Potential: 75 }) },
+        coachTrust: 50,
+        academicGpa: clampMetric(gameState.legacy.academicStanding || 3.2, 0, 4) * 25,
+    };
+
+    const collegeTransition = HS_TO_COLLEGE_TRANSITION(highSchoolSnapshot, collegeOffer.collegeName);
+    gameState.highSchoolCareer = { ...highSchoolSnapshot };
+    gameState.collegeCareer = collegeTransition.collegePlayer;
+    gameState.legacyHallOfFame ??= [];
+    gameState.legacyHallOfFame.push(`${highSchoolSnapshot.name} - ${collegeOffer.collegeName} Freshman`);
+
+    const league = createCollegeLeague(collegeOffer.collegeName);
+    const player = myPlayer || generatePlayer(highSchoolSnapshot.position, 'FR', highSchoolSnapshot.name);
+    player.id = gameState.myPlayerId || player.id;
+    player.name = highSchoolSnapshot.name;
+    player.position = highSchoolSnapshot.position;
     player.year = 'FR';
-    collegeTeam.roster.push(player);
-    
-    const collegeGameState: CollegeGameState = {
-        season: 'FR',
+    player.attributes = { ...collegeTransition.collegePlayer.attributes };
+    player.collegeSeasonStats = initialStats();
+    player.collegeCareerStats = initialStats();
+    player.isPlayerCharacter = true;
+
+    const playerTeamIndex = Math.max(0, Math.min(league.teams.length - 1, collegeOffer.prestige > 80 ? 0 : 2));
+    const selectedTeam = league.teams[playerTeamIndex];
+    selectedTeam.name = collegeOffer.collegeName;
+    selectedTeam.id = collegeOffer.collegeName;
+    selectedTeam.prestige = collegeOffer.prestige;
+    const highSchoolTeam = gameState.teams.find(team => team.id === gameState.myTeamId);
+    const teammateNames = new Set(
+        gameState.alumni
+            .filter(record => record.highSchoolTeam === highSchoolTeam?.name && record.destination === `College: ${collegeOffer.collegeName}` && record.globalPlayerId !== player.globalPlayerId)
+            .map(record => record.globalPlayerId)
+    );
+    const formerTeammates = gameState.alumni
+        .filter(record => teammateNames.has(record.globalPlayerId))
+        .map(record => {
+            const teammate = generatePlayer(record.position, 'FR', record.playerName);
+            teammate.id = record.globalPlayerId;
+            teammate.globalPlayerId = record.globalPlayerId;
+            teammate.attributes.OVR = Math.max(58, Math.min(84, 58 + (record.awards.length * 4) + record.graduationSeason % 8));
+            teammate.attributes.Potential = Math.max(teammate.attributes.Potential, teammate.attributes.OVR + 8);
+            teammate.attributes.OVR = calculatePlayerOvr(teammate.attributes);
+            return teammate;
+        });
+    selectedTeam.roster = [player, ...formerTeammates, ...selectedTeam.roster.filter(candidate => candidate.id !== player.id)].slice(0, 20);
+    selectedTeam.roster = selectedTeam.roster.map((rosterPlayer, idx) => {
+        if (rosterPlayer.id === player.id) return player;
+        rosterPlayer.attributes.OVR = clampMetric(rosterPlayer.attributes.OVR + idx, 0, 99);
+        return rosterPlayer;
+    });
+    const selectedDepthChart = selectedTeam.roster.slice(0, 8).map((rosterPlayer, idx) => `${idx + 1}. ${rosterPlayer.name} - ${rosterPlayer.position}`);
+    selectedTeam.ovr = calculateTeamOvr(selectedTeam.roster);
+
+    league.depthChart = selectedDepthChart;
+    league.academicGpa = highSchoolSnapshot.academicGpa / 25;
+    league.interviewScore = 50;
+    league.interviewCompleted = false;
+    league.draftStock = 0;
+    league.schedule = Object.fromEntries(league.teams.map((team, teamIndex) => [
+        team.id,
+        league.teams
+            .filter((_, opponentIndex) => opponentIndex !== teamIndex)
+            .slice(0, 12)
+            .map((opponent, week) => ({
+                week: week + 1,
+                opponentId: league.teams.indexOf(opponent),
+                isHome: week % 2 === 0,
+            })),
+    ]));
+    league.nationalRankings = league.teams.map((team, idx) => ({ teamId: team.id, rank: idx + 1 }));
+    league.playoffTeams = league.teams.slice(0, 4).map(team => team.id);
+    gameState.gameMode = 'COLLEGE_CAREER';
+    gameState.collegeGameState = league;
+    gameState.transferPortal = [];
+
+    return { ...gameState };
+};
+
+export const executeDraftTransition = (gameState: GameState): GameState => {
+    if (!gameState.collegeGameState || !gameState.myPlayerId) return gameState;
+
+    const player = gameState.collegeGameState.teams.flatMap(team => team.roster).find(p => p.id === gameState.myPlayerId);
+    if (!player) return gameState;
+
+    const projection = COLLEGE_TO_NFL_TRANSITION({
+        id: player.id,
+        name: player.name,
+        position: player.position,
+        collegeName: gameState.collegeGameState.teams[0]?.name || 'College',
+        rosterDepth: 1,
+        coachTrust: 60,
+        transferPortalEligible: false,
+        stats: player.collegeCareerStats || initialStats(),
+        attributes: player.attributes,
+        legacy: [
+            `${player.name} completed a college career.`,
+            `College OVR: ${player.attributes.OVR}`,
+        ],
+    }, gameState.season || 1);
+
+    gameState.proCareerPlayer = projection.proPlayer;
+    gameState.gameMode = 'PRO_CAREER';
+    gameState.proCareer = {
+        playerName: projection.proPlayer.name,
+        position: projection.proPlayer.position,
+        teamName: 'Draft Pending',
+        teamAbbreviation: 'DRAFT',
+        draftRound: 1,
+        draftPick: 1,
+        overallPick: 1,
+        salary: 0,
+        contractYears: 4,
+        season: 1,
         week: 1,
-        teams: [collegeTeam],
-        conferences: [],
-        schedule: {},
-        nationalRankings: [],
-        playoffTeams: [],
-        nationalChampion: null,
-        trophyCase: [],
-        sponsors: [],
-        news: [],
+        record: { wins: 0, losses: 0 },
+        role: 'Practice Squad',
+        goals: ['Earn a roster role', 'Build franchise trust', 'Win a playoff game'],
+        seasonStats: initialStats(),
+        careerStats: initialStats(),
+        awards: [],
+        isRetired: false,
     };
-    gameState.collegeGameState = collegeGameState;
-    
+    gameState.proCareerPlayer = projection.proPlayer;
+    return { ...gameState };
+};
+
+export const completeCollegeInterview = (gameState: GameState, answer: 'leadership' | 'team' | 'resilience'): GameState => {
+    if (!gameState.collegeGameState || gameState.collegeGameState.interviewCompleted) return gameState;
+    const scores = { leadership: 18, team: 12, resilience: 22 };
+    gameState.collegeGameState.interviewScore = Math.max(0, Math.min(100, 50 + scores[answer]));
+    gameState.collegeGameState.interviewCompleted = true;
+    gameState.inbox.push({
+        id: crypto.randomUUID(),
+        week: gameState.collegeGameState.week,
+        season: gameState.season,
+        from: 'Draft Advisory Board',
+        subject: 'College interview completed',
+        body: `Your ${answer} answer was recorded and will be included in your draft evaluation.`,
+        read: false,
+        type: 'GENERAL',
+    });
     return { ...gameState };
 };
 
 export const advanceCollegeWeek = (gameState: GameState): GameState => {
     if (!gameState.collegeGameState) return gameState;
-    gameState.collegeGameState.week++;
+    const player = gameState.collegeGameState.teams.flatMap(team => team.roster).find(p => p.id === gameState.myPlayerId);
+    if (!player) return gameState;
+
+    const college = gameState.collegeGameState;
+    const collegeTeam = college.teams.find(team => team.roster.some(rosterPlayer => rosterPlayer.id === player.id)) || college.teams[0];
+    const scheduledGame = college.schedule[collegeTeam.id]?.find(game => game.week === college.week);
+    const opponent = scheduledGame
+        ? college.teams.find(team => team.id === String(scheduledGame.opponentId)) || college.teams[scheduledGame.opponentId]
+        : college.teams.find(team => team.id !== collegeTeam.id);
+    const playedGame = college.week <= 12;
+    if (playedGame) {
+        const opponentOvr = opponent?.ovr || collegeTeam.ovr;
+        const winChance = Math.max(28, Math.min(78, 50 + (collegeTeam.ovr - opponentOvr) * 1.25 + (player.attributes.OVR - 70) * 0.12 + (scheduledGame?.isHome ? 3 : 0)));
+        const won = rand(1, 100) <= winChance;
+        collegeTeam.record[won ? 'wins' : 'losses']++;
+        if (opponent) {
+            opponent.record[won ? 'losses' : 'wins']++;
+            if (opponent.conference === collegeTeam.conference) {
+                collegeTeam.confRecord[won ? 'wins' : 'losses']++;
+                opponent.confRecord[won ? 'losses' : 'wins']++;
+            }
+            if (scheduledGame) {
+                const firstScore = rand(17, 38);
+                const secondScore = rand(10, 34);
+                const myScore = won ? Math.max(firstScore, secondScore + 1) : Math.min(firstScore, secondScore - 1);
+                const opponentScore = won ? Math.min(firstScore, secondScore) : Math.max(firstScore, secondScore);
+                scheduledGame.result = {
+                    opponentId: scheduledGame.opponentId,
+                    myScore,
+                    opponentScore,
+                    summary: `${collegeTeam.name} ${won ? 'defeated' : 'fell to'} ${opponent.name}, ${myScore}-${opponentScore}.`,
+                    recap: `${collegeTeam.name} ${won ? 'earned a win' : 'took a loss'} in Week ${college.week}.`,
+                    playLog: [],
+                    playerStats: { myTeam: {}, opponentTeam: {} },
+                };
+            }
+        }
+        const impact = Math.max(1, Math.round((player.attributes.OVR - 50) / 3) + rand(2, 7));
+        college.academicGpa = Math.max(2.0, Math.min(4.0, (college.academicGpa || 3.2) + ((player.gpa || 3.2) - 3.2) * 0.02));
+        player.collegeSeasonStats.gamesPlayed++;
+        player.collegeSeasonStats.passYds += player.position === 'QB' ? impact * 28 : 0;
+        player.collegeSeasonStats.passTDs += player.position === 'QB' ? rand(0, 2) : 0;
+        player.collegeSeasonStats.rushYds += ['RB', 'QB'].includes(player.position) ? impact * 8 : 0;
+        player.collegeSeasonStats.rushTDs += ['RB', 'QB'].includes(player.position) ? rand(0, 1) : 0;
+        player.collegeSeasonStats.recYds += ['WR', 'TE'].includes(player.position) ? impact * 20 : 0;
+        player.collegeSeasonStats.recTDs += ['WR', 'TE'].includes(player.position) ? rand(0, 2) : 0;
+        player.collegeSeasonStats.tackles += ['DL', 'LB', 'DB'].includes(player.position) ? impact : 0;
+        player.collegeSeasonStats.sacks += ['DL', 'LB'].includes(player.position) ? rand(0, 1) : 0;
+        player.attributes.OVR = Math.min(99, player.attributes.OVR + (won ? 1 : 0));
+        college.teams.filter(team => team.id !== collegeTeam.id).forEach(team => {
+            const leader = team.roster[0];
+            if (!leader) return;
+            const teamImpact = Math.max(1, Math.round((leader.attributes.OVR - 55) / 5) + rand(1, 4));
+            leader.collegeSeasonStats.gamesPlayed++;
+            leader.collegeSeasonStats.rushYds += leader.position === 'RB' ? teamImpact * 12 : 0;
+            leader.collegeSeasonStats.recYds += ['WR', 'TE'].includes(leader.position) ? teamImpact * 18 : 0;
+            leader.collegeSeasonStats.passYds += leader.position === 'QB' ? teamImpact * 30 : 0;
+            leader.collegeSeasonStats.rushTDs += leader.position === 'RB' ? rand(0, 1) : 0;
+            leader.collegeSeasonStats.passTDs += leader.position === 'QB' ? rand(0, 2) : 0;
+        });
+        college.nationalRankings = college.teams
+            .slice()
+            .sort((a, b) => b.record.wins - a.record.wins || a.record.losses - b.record.losses || b.ovr - a.ovr)
+            .map((team, index) => ({ teamId: team.id, rank: index + 1 }));
+        const alumniRecord = gameState.alumni.find(record => record.globalPlayerId === player.globalPlayerId);
+        if (alumniRecord) {
+            alumniRecord.status = 'College';
+            alumniRecord.destination = `College: ${collegeTeam.name}`;
+            alumniRecord.collegeStats = { ...player.collegeSeasonStats };
+            alumniRecord.awards = college.awards.filter(award => award.playerId === player.id).map(award => award.award);
+        }
+        const seasonNumber = ['FR', 'SO', 'JR', 'SR'].indexOf(college.season) + 1;
+        const hasWeeklyAward = college.awards.some(award => award.season === seasonNumber && award.award === 'Conference Player of the Week' && award.playerId === player.id);
+        if (!hasWeeklyAward && player.collegeSeasonStats.gamesPlayed >= 5 && player.collegeSeasonStats.passTDs + player.collegeSeasonStats.rushTDs + player.collegeSeasonStats.recTDs >= 8) {
+            const award: CollegeTrophy = { season: seasonNumber, award: 'Conference Player of the Week', playerName: player.name, playerId: player.id, category: 'Individual' };
+            college.awards.push(award);
+            college.trophyCase.push(award);
+        }
+    }
+
+    if (college.week === 16) {
+        const seasonNumber = ['FR', 'SO', 'JR', 'SR'].indexOf(college.season) + 1;
+        const allPlayers = college.teams.flatMap(team => team.roster);
+        const production = (candidate: Player) => {
+            const stats = candidate.collegeSeasonStats;
+            return stats.passYds + stats.rushYds + stats.recYds + (stats.passTDs + stats.rushTDs + stats.recTDs) * 120 + candidate.attributes.OVR * 10;
+        };
+        const addAward = (award: string, category: CollegeTrophy['category'], candidate: Player | undefined) => {
+            if (!candidate || college.awards.some(existing => existing.season === seasonNumber && existing.award === award)) return;
+            const trophy: CollegeTrophy = { season: seasonNumber, award, playerName: candidate.name, playerId: candidate.id, category };
+            college.awards.push(trophy);
+            college.trophyCase.push(trophy);
+        };
+        addAward('Heisman Trophy', 'Individual', [...allPlayers].sort((a, b) => production(b) - production(a))[0]);
+        addAward('National Offensive Player of the Year', 'Individual', [...allPlayers].sort((a, b) => production(b) - production(a))[0]);
+        addAward('National Defensive Player of the Year', 'Individual', [...allPlayers].filter(candidate => ['DL', 'LB', 'DB'].includes(candidate.position)).sort((a, b) => production(b) - production(a))[0]);
+    }
+
+    college.week++;
+    if (college.week <= 16) return { ...gameState };
+
+    const seasonIndex = ['FR', 'SO', 'JR', 'SR'].indexOf(college.season);
+    if (seasonIndex < 3) {
+        player.collegeCareerStats = mergeStats(player.collegeCareerStats, player.collegeSeasonStats);
+        college.season = ['FR', 'SO', 'JR', 'SR'][seasonIndex + 1] as CollegeGameState['season'];
+        college.week = 1;
+        player.collegeSeasonStats = initialStats();
+        collegeTeam.record = { wins: 0, losses: 0 };
+        return { ...gameState };
+    }
+
+    const draftBoard = [
+        { name: 'Pittsburgh Steelers', abbreviation: 'PIT' },
+        { name: 'Cleveland Browns', abbreviation: 'CLE' },
+        { name: 'Baltimore Ravens', abbreviation: 'BAL' },
+        { name: 'Cincinnati Bengals', abbreviation: 'CIN' },
+        { name: 'Buffalo Bills', abbreviation: 'BUF' },
+        { name: 'Philadelphia Eagles', abbreviation: 'PHI' },
+        { name: 'Washington Commanders', abbreviation: 'WAS' },
+        { name: 'Carolina Panthers', abbreviation: 'CAR' },
+    ];
+    player.collegeCareerStats = mergeStats(player.collegeCareerStats, player.collegeSeasonStats);
+    const seasonStats = player.collegeCareerStats;
+    const awardBonus = college.awards.filter(award => award.playerId === player.id).reduce((total, award) => total + (award.award === 'Heisman Trophy' ? 18 : 6), 0);
+    const academicBonus = (college.academicGpa || 3.2) * 5;
+    const interviewBonus = (college.interviewScore || 50) * 0.18;
+    const teamSuccessBonus = collegeTeam.record.wins * 1.5;
+    const productionBonus = (seasonStats.passYds + seasonStats.rushYds + seasonStats.recYds) / 120 + (seasonStats.passTDs + seasonStats.rushTDs + seasonStats.recTDs) * 2;
+    const draftValue = player.attributes.OVR * 0.65 + player.attributes.Potential * 0.2 + productionBonus + academicBonus + interviewBonus + teamSuccessBonus + awardBonus;
+    college.draftStock = Math.round(draftValue);
+    const draftRound = draftValue >= 90 ? 1 : draftValue >= 82 ? 2 : draftValue >= 74 ? 4 : 6;
+    const overallPick = Math.max(1, Math.min(260, Math.round(280 - draftValue * 2.4) + rand(-8, 8)));
+    const destination = draftBoard[overallPick % draftBoard.length];
+    const role: ProCareerState['role'] = draftRound === 1 ? 'Starter' : draftRound <= 3 ? 'Backup' : 'Practice Squad';
+    gameState.proCareer = {
+        playerName: player.name,
+        position: player.position,
+        teamName: destination.name,
+        teamAbbreviation: destination.abbreviation,
+        draftRound,
+        draftPick: Math.ceil(overallPick / 32),
+        overallPick,
+        salary: Math.max(750000, (8 - draftRound) * 650000),
+        contractYears: draftRound <= 2 ? 4 : 3,
+        season: 1,
+        week: 1,
+        record: { wins: 0, losses: 0 },
+        role,
+        goals: [`Earn a ${role === 'Practice Squad' ? 'roster spot' : 'starting role'}`, 'Record a career highlight', 'Win a playoff game'],
+        seasonStats: initialStats(),
+        careerStats: initialStats(),
+        awards: [],
+        isRetired: false,
+    };
+    gameState.gameMode = 'PRO_CAREER';
+    return { ...gameState };
+};
+
+export const advanceProWeek = (gameState: GameState): GameState => {
+    if (!gameState.proCareer || gameState.proCareer.isRetired) return gameState;
+    const pro = gameState.proCareer;
+    const player = gameState.teams.flatMap(team => team.roster).find(p => p.id === gameState.myPlayerId);
+    const playedGame = pro.week <= 18;
+    if (playedGame) {
+        const starterBonus = pro.role === 'Starter' || pro.role === 'Star' ? 1.4 : 0.55;
+        const impact = Math.max(1, Math.round((player?.attributes.OVR || 70) / 10 * starterBonus));
+        pro.record[rand(1, 100) <= 50 + (player?.attributes.OVR || 70) - 70 ? 'wins' : 'losses']++;
+        pro.seasonStats.gamesPlayed++;
+        pro.seasonStats.passYds += player?.position === 'QB' ? impact * 24 : 0;
+        pro.seasonStats.passTDs += player?.position === 'QB' ? rand(0, 2) : 0;
+        pro.seasonStats.rushYds += ['RB', 'QB'].includes(player?.position || '') ? impact * 7 : 0;
+        pro.seasonStats.rushTDs += ['RB', 'QB'].includes(player?.position || '') ? rand(0, 1) : 0;
+        pro.seasonStats.recYds += ['WR', 'TE'].includes(player?.position || '') ? impact * 18 : 0;
+        pro.seasonStats.recTDs += ['WR', 'TE'].includes(player?.position || '') ? rand(0, 2) : 0;
+        pro.seasonStats.tackles += ['DL', 'LB', 'DB'].includes(player?.position || '') ? impact : 0;
+        pro.seasonStats.sacks += ['DL', 'LB'].includes(player?.position || '') ? rand(0, 1) : 0;
+    }
+    pro.week++;
+    if (pro.week > 18) {
+        pro.careerStats = mergeStats(pro.careerStats, pro.seasonStats);
+        if (pro.seasonStats.gamesPlayed >= 10 && pro.role === 'Backup') pro.role = 'Starter';
+        if (pro.seasonStats.gamesPlayed >= 14 && pro.role === 'Starter') {
+            pro.role = 'Star';
+            pro.awards.push(`Pro Bowl selection, Season ${pro.season}`);
+        }
+        pro.season++;
+        pro.week = 1;
+        pro.record = { wins: 0, losses: 0 };
+        pro.seasonStats = initialStats();
+        if (pro.season > pro.contractYears + 1) pro.isRetired = true;
+    }
     return { ...gameState };
 };
 
@@ -2129,12 +3080,20 @@ export const applyImmediateGodModeEffects = (gameState: GameState, setting: keyo
         case 'unlimitedFunds':
             if (isActive) newState.funds = 999999999;
             break;
+        case 'perfectRecruiting':
+            if (isActive) {
+                newState.recruitingPoints = 9999;
+                newState.recruitingHours = 9999;
+                newState.weeklyRecruitingHours = 9999;
+            }
+            break;
         case 'maxFacilities':
             if (isActive) {
-                newState.facilities.coaching.level = 5;
-                newState.facilities.training.level = 5;
-                newState.facilities.rehab.level = 5;
-                newState.facilities.tutoring.level = 5;
+                newState.facilities.coaching.level = 10;
+                newState.facilities.training.level = 10;
+                newState.facilities.rehab.level = 10;
+                newState.facilities.tutoring.level = 10;
+                newState.facilities.stadium.level = 10;
             }
             break;
         case 'perfectMorale':
@@ -2142,6 +3101,14 @@ export const applyImmediateGodModeEffects = (gameState: GameState, setting: keyo
                 newState.teams.forEach(team => {
                     team.roster.forEach(p => p.morale = 100);
                 });
+            }
+            break;
+        case 'noInjuries':
+            if (isActive) {
+                newState.teams.forEach(team => team.roster.forEach(player => {
+                    player.isInjured = 0;
+                    player.currentStamina = 100;
+                }));
             }
             break;
         case 'maxCoaching':
@@ -2187,14 +3154,73 @@ export const applyImmediateGodModeEffects = (gameState: GameState, setting: keyo
                  }
             }
             break;
+        case 'maxPlayerDevelopment':
+            if (isActive) {
+                newState.teams.forEach(team => team.roster.forEach(player => {
+                    player.skillPoints = 99;
+                    player.xp = player.xpToNextLevel || 1000;
+                    player.attributes.Potential = 99;
+                }));
+            }
+            break;
     }
 
     return newState;
 };
 
+export const setGodModeOvr = (gameState: GameState, targetOvr: number, scope: 'PLAYER' | 'TEAM' | 'ALL'): GameState => {
+    if (!gameState.godMode?.isEnabled) return gameState;
+    const boundedOvr = Number.isFinite(targetOvr) ? Math.max(0, Math.min(99, Math.round(targetOvr))) : gameState.godMode.ovrTarget;
+    const players = scope === 'PLAYER' && gameState.myPlayerId
+        ? gameState.teams.flatMap(team => team.roster).filter(player => player.id === gameState.myPlayerId)
+        : scope === 'TEAM' && gameState.myTeamId
+            ? gameState.teams.find(team => team.id === gameState.myTeamId)?.roster || []
+            : gameState.teams.flatMap(team => team.roster);
+    players.forEach(player => {
+        (Object.keys(player.attributes) as (keyof Player['attributes'])[]).forEach(attribute => {
+            if (attribute !== 'OVR') player.attributes[attribute] = boundedOvr;
+        });
+        player.attributes.OVR = boundedOvr;
+        player.starRating = Math.max(1, Math.min(5, Math.ceil(boundedOvr / 20)));
+    });
+    gameState.godMode.ovrTarget = boundedOvr;
+    gameState.teams.forEach(team => {
+        updateVarsityDepthCharts(team, gameState);
+        updateJVDepthCharts(team);
+        team.ovr = calculateTeamOvr(team.roster);
+    });
+    return { ...gameState };
+};
+
+export const advanceLegacyWeek = (gameState: GameState): GameState => {
+    const legacy = ensureLegacyState(gameState);
+    const myTeam = gameState.teams.find(team => team.id === gameState.myTeamId);
+    const currentGame = gameState.myTeamId ? gameState.schedule[gameState.myTeamId]?.find(game => game.week === gameState.week) : undefined;
+    const weatherRoll = rand(1, 100);
+    legacy.weather = weatherRoll <= 8 ? 'Fog' : weatherRoll <= 15 ? 'Sleet' : weatherRoll <= 35 ? 'Rain' : weatherRoll <= 45 ? 'Mud' : 'Sunny';
+    legacy.travelFatigue = currentGame && !currentGame.isHome ? rand(8, 28) : rand(0, 6);
+    legacy.crowdNoise = currentGame?.isHome ? rand(62, 94) : rand(18, 52);
+    legacy.grit = Math.max(0, Math.min(100, (myTeam?.class === 'A' ? 62 : 50) + (legacy.weather === 'Mud' ? 8 : 0) - Math.floor(legacy.travelFatigue / 8)));
+    legacy.academicStanding = Math.max(1.5, Math.min(4, legacy.academicStanding + (rand(1, 100) <= 55 ? 0.03 : -0.04)));
+    legacy.burnout = Math.max(0, Math.min(100, legacy.burnout + (legacy.travelFatigue > 15 ? 5 : -3)));
+    legacy.mediaHype = Math.max(0, Math.min(100, legacy.mediaHype + (currentGame?.isRivalryGame ? 8 : 2) - (legacy.burnout > 75 ? 4 : 0)));
+    legacy.stateRank = gameState.myTeamId ? (gameState.nationalRankings.find(ranking => ranking.teamId === gameState.myTeamId)?.rank || 0) : 0;
+    const weatherText = legacy.weather === 'Mud' ? 'Mud is turning the field into a power football test.' : `${legacy.weather} conditions are forecast for Friday night.`;
+    legacy.weekEvent = currentGame?.isHome ? `Home crowd at ${myTeam?.name || 'your stadium'} is ready. ${weatherText}` : `The bus is headed down a long backroad. ${weatherText}`;
+    legacy.activated = Array.from(new Set([...legacy.activated, legacy.weather === 'Mud' ? 'mud-bowl' : 'weather-rng', currentGame?.isHome ? 'crowd-engine' : 'backroad-transit', legacy.academicStanding < 2.1 ? 'report-card' : 'teacher-favor']));
+    legacy.headlines.unshift(`Week ${gameState.week}: ${legacy.weekEvent}`);
+    legacy.headlines = legacy.headlines.slice(0, 12);
+    if (myTeam) {
+        legacy.legacyScore += Math.max(0, myTeam.record.wins * 2 - myTeam.record.losses + Math.round(legacy.mediaHype / 20));
+    }
+    return gameState;
+};
+
 export const advanceWeek = async (gState: GameState): Promise<{ newState: GameState, notification?: string }> => {
-    let gameState = JSON.parse(JSON.stringify(gState));
+    let gameState: GameState = JSON.parse(JSON.stringify(gState)) as GameState;
     let notification: string | undefined = undefined;
+
+    advanceLegacyWeek(gameState);
 
     // Sim JV Games first
     const jvScheduleForWeek = Object.entries(gameState.jvSchedule)
@@ -2202,7 +3228,7 @@ export const advanceWeek = async (gState: GameState): Promise<{ newState: GameSt
         .filter(game => game.teamId < game.opponentId);
 
     for (const game of jvScheduleForWeek) {
-        const { team1Score, team2Score, playerStats } = await simulateGame(gameState, game.teamId, game.opponentId);
+        const { team1Score, team2Score, playerStats } = await simulateGame(gameState, game.teamId, game.opponentId, 'JV');
         gameState = await applyGameResults(gameState, game.teamId, game.opponentId, team1Score, team2Score, playerStats, false, [], 'JV');
     }
 
@@ -2212,7 +3238,7 @@ export const advanceWeek = async (gState: GameState): Promise<{ newState: GameSt
         .filter(game => game.teamId < game.opponentId); 
 
     for (const game of scheduleForWeek) {
-        const { team1Score, team2Score, playerStats } = await simulateGame(gameState, game.teamId, game.opponentId);
+        const { team1Score, team2Score, playerStats } = await simulateGame(gameState, game.teamId, game.opponentId, 'VARSITY');
         gameState = await applyGameResults(gameState, game.teamId, game.opponentId, team1Score, team2Score, playerStats, game.isRivalryGame || false, []);
     }
     
@@ -2289,6 +3315,7 @@ export const advanceWeek = async (gState: GameState): Promise<{ newState: GameSt
             player.currentStamina = 100;
         });
     });
+    gameState.practiceSessions = gameState.gameMode === 'MY_CAREER' ? 5 : gameState.practiceSessions;
     
     gameState = handleAcademics(gameState);
 

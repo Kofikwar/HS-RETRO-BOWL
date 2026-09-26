@@ -28,9 +28,30 @@ export interface PlayerGoal {
 
 export interface Player {
   id: string;
+  globalPlayerId?: string;
   name: string;
   position: Position;
   year: 'FR' | 'SO' | 'JR' | 'SR';
+  highSchoolClass?: WVClass;
+  district?: WVDistrict;
+  starRating?: number;
+  hometownPride?: number;
+  arcadeAttributes?: {
+    Speed: number;
+    Strength: number;
+    Skill: number;
+    Stamina: number;
+  };
+  simAttributes?: {
+    Acceleration: number;
+    Elusiveness: number;
+    ThrowPower: number;
+    DeepAccuracy: number;
+    PressCoverage: number;
+    BlockShedding: number;
+    InjuryResistance: number;
+  };
+  collegeInterestList?: CollegeInterest[];
   attributes: {
     OVR: number;
     Speed: number;
@@ -53,7 +74,9 @@ export interface Player {
   gpa: number;
   isSuspended: number; // Games remaining on suspension
   stringer: number; // 1 for starter, 2 for backup, etc.
+  jvStringer?: number;
   rosterStatus: 'VARSITY' | 'JV'; // New field for JV system
+  isVarsityBackup?: boolean;
   // MyCareer specific fields
   isPlayerCharacter?: boolean;
   xp?: number;
@@ -68,6 +91,11 @@ export interface Player {
   // College Career fields
   collegeSeasonStats: PlayerStats;
   collegeCareerStats: PlayerStats;
+  jerseyNumber?: string;
+  height?: string;
+  weight?: number;
+  highlightViews?: number;
+  followers?: number;
 }
 
 export type Position = 'QB' | 'RB' | 'WR' | 'TE' | 'OL' | 'DL' | 'LB' | 'DB' | 'K/P';
@@ -78,7 +106,8 @@ export interface Recruit extends Omit<Player, 'year' | 'careerStats' | 'isInjure
   blurb: string;
 }
 
-export type WVClass = 'A' | 'AA' | 'AAA';
+export type WVClass = 'A' | 'AA' | 'AAA' | 'AAAA';
+export type WVDistrict = 'Eastern Panhandle' | 'Kanawha Valley' | 'Northern Panhandle' | 'Mon Valley' | 'Coalfields' | 'Mid-Ohio Valley' | 'Mountain State' | 'Potomac Highlands';
 export interface Team {
   id: number;
   name: string;
@@ -88,8 +117,10 @@ export interface Team {
   confRecord: { wins: number; losses: number; };
   rivalId?: number;
   class: WVClass;
+  district?: WVDistrict;
   prestige: number; // 0-100
   chemistry: number; // 0-100
+  classTitleStreak?: number;
 }
 
 export interface Game {
@@ -318,6 +349,10 @@ export interface GodModeState {
     // New Features
     noInjuries: boolean;
     revealAllRecruitRatings: boolean;
+    editAllPlayers: boolean;
+    maxPlayerDevelopment: boolean;
+    ignoreEligibility: boolean;
+    ovrTarget: number;
 }
 
 export interface HallOfFameInductee {
@@ -381,6 +416,81 @@ export interface CollegeOffer {
     prestige: number; // 1-100
 }
 
+export interface CollegeInterest {
+  collegeName: string;
+  interestLevel: number;
+  motivation?: 'Close to Home' | 'Program Prestige' | 'Playing Time' | 'Family' | 'Academics';
+}
+
+export type RecruitingAction = 'Send_Text' | 'Contact_Family' | 'In_Home_Visit' | 'NIL_Promise';
+
+export interface HighSchoolPlayer {
+  id: string;
+  name: string;
+  position: Position;
+  highSchoolName?: string;
+  hype: number;
+  legacy: string[];
+  recruitmentTier: 'Tier 3' | 'Tier 2' | 'Tier 1';
+  stats: PlayerStats;
+  attributes: Player['attributes'];
+  coachTrust: number;
+  academicGpa: number;
+}
+
+export interface CollegePlayer {
+  id: string;
+  name: string;
+  position: Position;
+  collegeName: string;
+  rosterDepth: number;
+  coachTrust: number;
+  transferPortalEligible: boolean;
+  stats: PlayerStats;
+  attributes: Player['attributes'];
+  legacy: string[];
+}
+
+export interface ProPlayer {
+  id: string;
+  name: string;
+  position: Position;
+  franchise: string;
+  salary: number;
+  role: 'Practice Squad' | 'Backup' | 'Starter' | 'Star';
+  stats: PlayerStats;
+  attributes: Player['attributes'];
+  legacy: string[];
+}
+
+export interface AchievementTrack {
+  id: string;
+  title: string;
+  description: string;
+  unlocked: boolean;
+}
+
+export interface ArchivedCareerRecord {
+  globalPlayerId: string;
+  playerName: string;
+  highSchoolStats: PlayerStats;
+  collegeStats?: PlayerStats;
+  awards: string[];
+  finalStarRating: number;
+}
+
+export interface AlumniRecord {
+  globalPlayerId: string;
+  playerName: string;
+  position: Position;
+  highSchoolTeam: string;
+  graduationSeason: number;
+  destination: string;
+  status: 'College' | 'Working' | 'NFL' | 'Retired';
+  collegeStats?: PlayerStats;
+  awards: string[];
+}
+
 export interface CareerSummary {
     isPlayer: boolean;
     name: string;
@@ -389,6 +499,9 @@ export interface CareerSummary {
     wins?: number;
     championships?: number;
     careerStats?: PlayerStats;
+    position?: Position;
+    attributes?: Player['attributes'];
+    globalPlayerId?: string;
     collegeCommitted?: string;
     trophies: Trophy[];
 }
@@ -421,11 +534,64 @@ export interface CollegeGameState {
     trophyCase: CollegeTrophy[];
     sponsors: any[]; // Simplified
     news: NewsArticle[];
+    awards: CollegeTrophy[];
+    depthChart: string[];
+    academicGpa?: number;
+    interviewScore?: number;
+    interviewCompleted?: boolean;
+    draftStock?: number;
 }
+
+  export interface ProCareerState {
+    playerName: string;
+    position: Position;
+    teamName: string;
+    teamAbbreviation: string;
+    draftRound: number;
+    draftPick: number;
+    overallPick: number;
+    salary: number;
+    contractYears: number;
+    season: number;
+    week: number;
+    record: { wins: number; losses: number };
+    role: 'Practice Squad' | 'Backup' | 'Starter' | 'Star';
+    goals: string[];
+    seasonStats: PlayerStats;
+    careerStats: PlayerStats;
+    awards: string[];
+    isRetired: boolean;
+  }
+
+  export interface LegacyFeature {
+    id: string;
+    name: string;
+    category: string;
+    description: string;
+  }
+
+  export interface LegacyState {
+    features: LegacyFeature[];
+    activated: string[];
+    weekEvent: string;
+    weather: 'Sunny' | 'Rain' | 'Fog' | 'Sleet' | 'Mud';
+    travelFatigue: number;
+    grit: number;
+    crowdNoise: number;
+    academicStanding: number;
+    mediaHype: number;
+    burnout: number;
+    legacyScore: number;
+    stateRank: number;
+    recordBreakers: string[];
+    schoolHistory: { titles: number; allTimeWins: number; retiredNumbers: string[] };
+    recruitingBoard: { school: string; interest: number; pipeline: boolean }[];
+    headlines: string[];
+  }
 
 
 export interface GameState {
-  gameMode: 'DYNASTY' | 'MY_CAREER' | 'COLLEGE_CAREER' | 'DYNASTY_OVER' | 'CAREER_OVER' | null;
+  gameMode: 'DYNASTY' | 'MY_CAREER' | 'COLLEGE_CAREER' | 'PRO_CAREER' | 'DYNASTY_OVER' | 'CAREER_OVER' | null;
   myTeamId: number | null;
   myPlayerId: string | null;
   teams: Team[];
@@ -439,6 +605,7 @@ export interface GameState {
     training: { level: number; cost: number };
     rehab: { level: number; cost: number };
     tutoring: { level: number; cost: number };
+    stadium: { level: number; cost: number };
   };
   nationalRankings: { teamId: number; rank: number }[];
   playoffBracket: Record<WVClass, PlayoffBracket> | null;
@@ -463,6 +630,11 @@ export interface GameState {
   myStrategy: GameStrategy;
   trophyCase: Trophy[];
   recruitingPoints: number;
+  recruitingHours: number;
+  weeklyRecruitingHours: number;
+  complianceInvestigations: number;
+  careerArchive: ArchivedCareerRecord[];
+  alumni: AlumniRecord[];
   coach: Coach;
   schoolPrestige: number; // 0-100
   hallOfFame: HallOfFameInductee[];
@@ -482,8 +654,15 @@ export interface GameState {
   top5Colleges: CollegeOffer[] | null;
   commitmentPhase: 'NONE' | 'TOP_5_PENDING' | 'COMMITTED';
   lastReadNewsCount: number;
+  // Lifecycle continuity state
+  legacyHallOfFame?: string[];
+  highSchoolCareer?: HighSchoolPlayer | null;
+  collegeCareer?: CollegePlayer | null;
+  proCareerPlayer?: ProPlayer | null;
   // College Career State
   collegeGameState: CollegeGameState | null;
+  proCareer: ProCareerState | null;
+  legacy: LegacyState;
 }
 
 export type TrainingProgram = 'NONE' | 'CONDITIONING' | 'STRENGTH' | 'AGILITY' | 'PASSING' | 'RECEIVING' | 'TACKLING';
@@ -546,6 +725,10 @@ export type Screen =
   | 'COLLEGE_SCHEDULE'
   | 'COLLEGE_STATS'
   | 'COLLEGE_AWARDS'
+  | 'COLLEGE_INTERVIEW'
+  | 'ALUMNI'
   | 'DORM_ROOM' // Player's personal trophy display
-  | 'COLLEGE_HALL_OF_CHAMPIONS'; // Team trophy display
+  | 'COLLEGE_HALL_OF_CHAMPIONS'
+  | 'PRO_CAREER_HUB'
+  | 'WV_LEGACY'; // Team trophy display
   

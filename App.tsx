@@ -1,9 +1,10 @@
-
 import * as React from 'react';
 import { GameState, Screen, Team, Player, Game, Position, GameStrategy, Recruit, PlayerStats, OffensivePlaybook, DefensivePlaybook, SeasonAwards, Trophy, ActiveGameState, OffensivePlay, TrainingProgram, Staff, Sponsor, InboxMessage, GodModeState, HallOfFameInductee, CoachSkillTree, CoachSkill, WVClass, ScoutingReport, TrainingFocus, PlayerHOFDetails, CoachHOFDetails, TeamHOFDetails, NewsArticle, CollegeOffer, PlayoffMatchup, CustomPlaybook, DefensivePlay, CareerSummary, CustomOffensivePlay, CustomDefensivePlay, OffensiveFormation, PassConcept, RunDirection, DefensiveFormation, CoverageScheme, BlitzPackage, CollegeTrophy } from './types';
 import { WV_TEAMS } from './constants';
 import * as GameService from './services/gameService';
 import { FootballIcon, RosterIcon, ScheduleIcon, StandingsIcon, FacilitiesIcon, AwardIcon, RecruitIcon, GodModeIcon, ChartIcon, InboxIcon, CoachIcon, SponsorIcon, TrophyIcon, TacticsIcon, ScoutIcon, DollarIcon, HallOfFameIcon } from './components/Icons';
+
+const formatWVClass = (wvClass: WVClass): string => ({ AAAA: '4A', AAA: '3A', AA: '2A', A: '1A' })[wvClass];
 
 // --- HELPER & UI COMPONENTS ---
 
@@ -74,7 +75,7 @@ const Header = ({ teamName, funds, season, week, record, gameMode, onMainMenu }:
     );
 };
 
-const NavMenu: React.FC<{ onNavigate: (screen: Screen) => void, gameMode: GameState['gameMode'], isGodMode: boolean, week: number, unreadNews: boolean }> = ({ onNavigate, gameMode, isGodMode, week, unreadNews }) => {
+const NavMenu: React.FC<{ onNavigate: (screen: Screen) => void, gameMode: GameState['gameMode'], isGodMode: boolean, week: number, unreadNews: boolean, activeScreen: Screen }> = ({ onNavigate, gameMode, isGodMode, week, unreadNews, activeScreen }) => {
     
     if (gameMode === 'COLLEGE_CAREER') {
         const collegeButtons = [
@@ -82,11 +83,29 @@ const NavMenu: React.FC<{ onNavigate: (screen: Screen) => void, gameMode: GameSt
             { screen: 'COLLEGE_SCHEDULE', icon: ScheduleIcon, label: 'Schedule', hasNotification: false },
             { screen: 'COLLEGE_STATS', icon: ChartIcon, label: 'Leaders', hasNotification: false },
             { screen: 'COLLEGE_AWARDS', icon: AwardIcon, label: 'Awards', hasNotification: false },
+            { screen: 'COLLEGE_INTERVIEW', icon: InboxIcon, label: 'Interview', hasNotification: false },
         ];
         return (
             <nav className="p-2 grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {collegeButtons.map(({ screen, icon: Icon, label, hasNotification }) => (
-                    <button key={screen} onClick={() => onNavigate(screen)} className="relative flex flex-col items-center justify-center p-2 border-2 border-transparent bg-black/50 hover:border-primary hover:bg-secondary/50 transition-all duration-200">
+                    <button key={screen} onClick={() => onNavigate(screen as Screen)} aria-current={activeScreen === screen ? 'page' : undefined} className={`relative flex flex-col items-center justify-center p-2 border-2 transition-all duration-200 ${activeScreen === screen ? 'border-primary bg-primary/15' : 'border-transparent bg-black/50 hover:border-primary hover:bg-secondary/50'}`}>
+                        <Icon className="w-8 h-8 mb-1 text-primary" />
+                        <span className="font-press-start text-xs uppercase text-center">{label}</span>
+                    </button>
+                ))}
+            </nav>
+        );
+    }
+
+    if (gameMode === 'PRO_CAREER') {
+        const proButtons = [
+            { screen: 'PRO_CAREER_HUB', icon: FootballIcon, label: 'Pro Hub' },
+            { screen: 'ALUMNI', icon: HallOfFameIcon, label: 'Alumni' },
+        ];
+        return (
+            <nav className="p-2 grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {proButtons.map(({ screen, icon: Icon, label }) => (
+                    <button key={screen} onClick={() => onNavigate(screen as Screen)} aria-current={activeScreen === screen ? 'page' : undefined} className={`relative flex flex-col items-center justify-center p-2 border-2 ${activeScreen === screen ? 'border-primary bg-primary/15' : 'border-transparent bg-black/50 hover:border-primary hover:bg-secondary/50'}`}>
                         <Icon className="w-8 h-8 mb-1 text-primary" />
                         <span className="font-press-start text-xs uppercase text-center">{label}</span>
                     </button>
@@ -99,6 +118,7 @@ const NavMenu: React.FC<{ onNavigate: (screen: Screen) => void, gameMode: GameSt
         { screen: 'SCHEDULE', icon: ScheduleIcon, label: 'Schedule', hasNotification: false },
         { screen: 'STANDINGS', icon: StandingsIcon, label: 'Standings', hasNotification: false },
         { screen: 'NEWS', icon: InboxIcon, label: 'News', hasNotification: unreadNews },
+        { screen: 'ALUMNI', icon: HallOfFameIcon, label: 'Alumni', hasNotification: false },
         { screen: 'NATIONAL_STATS', icon: ChartIcon, label: 'Leaders', hasNotification: false },
         { screen: 'AWARD_RACES', icon: AwardIcon, label: 'Award Races', hasNotification: false },
         { screen: 'TROPHY_CASE', icon: TrophyIcon, label: 'Trophy Case', hasNotification: false },
@@ -121,7 +141,7 @@ const NavMenu: React.FC<{ onNavigate: (screen: Screen) => void, gameMode: GameSt
     return (
         <nav className="p-2 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-9 gap-2">
             {buttons.map(({ screen, icon: Icon, label, hasNotification }) => (
-                <button key={screen} onClick={() => onNavigate(screen)} className="relative flex flex-col items-center justify-center p-2 border-2 border-transparent bg-black/50 hover:border-primary hover:bg-secondary/50 transition-all duration-200">
+                <button key={screen} onClick={() => onNavigate(screen as Screen)} aria-current={activeScreen === screen ? 'page' : undefined} className={`relative flex flex-col items-center justify-center p-2 border-2 transition-all duration-200 ${activeScreen === screen ? 'border-primary bg-primary/15' : 'border-transparent bg-black/50 hover:border-primary hover:bg-secondary/50'}`}>
                     <Icon className="w-8 h-8 mb-1 text-primary" />
                     <span className="font-press-start text-xs uppercase text-center">{label}</span>
                     {hasNotification && (
@@ -152,13 +172,87 @@ const Notification = ({ message, onClose }: { message: string, onClose: () => vo
 
 // --- SCREENS ---
 
+const updateNotes = [
+    'College seniors now move straight into the pro hub after draft day, and pro saves resume in the right career.',
+    'Career stat totals now preserve exact game counts at college and pro season rollover.',
+    'Dynasty command center now flags upcoming opponents, recent form, injuries, roster gaps, and recruiting activity.',
+    'Team statistics are split into program, offense, defense, and player development reports.',
+    'College depth charts now stay attached to the selected school and follow the player through recruiting.',
+    'Stadium upgrades now explain their home-field, attendance, and revenue impact.',
+    'Play calls include formations, concepts, coverage, blitz details, field position, and possession direction.',
+    'Season navigation keeps the active tab visible across dynasty, college, and pro careers.'
+];
+
 const MainMenu: React.FC<{ onNavigate: (screen: Screen) => void, onNewGame: (mode: GameState['gameMode']) => void, hasSave: boolean, onLoadGame: () => void, godModeUnlocked: boolean }> = ({ onNavigate, onNewGame, hasSave, onLoadGame, godModeUnlocked }) => (
-    <div className="max-w-md mx-auto p-4 space-y-4 text-center">
-        <h1 className="text-4xl font-press-start text-primary my-8">Retro High School Football</h1>
-        {hasSave && <Button onClick={onLoadGame}>Load Game</Button>}
-        <Button onClick={() => onNewGame('DYNASTY')}>New Dynasty</Button>
-        <Button onClick={() => onNewGame('MY_CAREER')}>New MyCareer</Button>
-        <Button onClick={() => onNavigate('GOD_MODE')}>God Mode</Button>
+    <div className="max-w-6xl mx-auto p-4 md:p-8">
+        <div className="rounded-2xl border-2 border-primary bg-gradient-to-br from-primary/10 via-black/60 to-secondary/10 p-6 md:p-8 shadow-[0_0_30px_rgba(0,0,0,0.35)]">
+            <div className="grid gap-8 lg:grid-cols-[1.4fr_0.9fr] items-center">
+                <div>
+                    <p className="text-xs md:text-sm font-press-start uppercase tracking-[0.2em] text-secondary mb-4">State Championship Story</p>
+                    <h1 className="text-3xl md:text-5xl font-press-start text-primary leading-tight">Retro High School Football</h1>
+                    <p className="mt-4 max-w-xl text-base md:text-lg text-gray-200">
+                        Build a powerhouse, recruit the next stars, survive rivalries, and chase a legacy across every season.
+                    </p>
+
+                    <div className="mt-6 grid gap-3 sm:grid-cols-3">
+                        <div className="border-2 border-primary bg-black/40 p-3">
+                            <p className="text-xs uppercase text-gray-400">Mode</p>
+                            <p className="mt-2 font-press-start text-sm text-primary">Dynasty</p>
+                        </div>
+                        <div className="border-2 border-secondary bg-black/40 p-3">
+                            <p className="text-xs uppercase text-gray-400">Depth</p>
+                            <p className="mt-2 font-press-start text-sm text-secondary">Full roster</p>
+                        </div>
+                        <div className="border-2 border-tertiary bg-black/40 p-3">
+                            <p className="text-xs uppercase text-gray-400">Focus</p>
+                            <p className="mt-2 font-press-start text-sm text-tertiary">Legacy</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div className="border-2 border-primary bg-black/50 p-4 md:p-5">
+                    <p className="text-xs font-press-start uppercase text-primary mb-2">Latest update</p>
+                    <h2 className="text-xl font-press-start text-secondary mb-3">Patch Notes</h2>
+                    <ul className="space-y-2 text-sm text-gray-200">
+                        {updateNotes.map((item) => (
+                            <li key={item} className="flex gap-2">
+                                <span className="text-primary">•</span>
+                                <span>{item}</span>
+                            </li>
+                        ))}
+                    </ul>
+                    <div className="mt-4 border-t border-primary pt-3 text-xs uppercase text-gray-400">
+                        Updated Sep 2026 · Website refresh
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div className="mt-8 grid gap-4 md:grid-cols-3">
+            <div className="border-2 border-primary bg-secondary/10 p-4">
+                <h3 className="font-press-start text-lg text-primary mb-2">Dynasty</h3>
+                <p className="text-sm text-gray-200">Manage your team, recruit talent, and build a multi-season tradition.</p>
+            </div>
+            <div className="border-2 border-primary bg-secondary/10 p-4">
+                <h3 className="font-press-start text-lg text-primary mb-2">MyCareer</h3>
+                <p className="text-sm text-gray-200">Take control of one player and chase a personal road to stardom.</p>
+            </div>
+            <div className="border-2 border-primary bg-secondary/10 p-4">
+                <h3 className="font-press-start text-lg text-primary mb-2">College & Pro</h3>
+                <p className="text-sm text-gray-200">Move through recruiting, draft decisions, and advanced career tracks.</p>
+            </div>
+        </div>
+
+        <div className="mt-8 max-w-xl mx-auto space-y-3 text-center">
+            {hasSave && <Button onClick={onLoadGame} className="bg-secondary/30 border-secondary hover:bg-secondary/60">Load Game</Button>}
+            <div className="grid gap-3 sm:grid-cols-2">
+                <Button onClick={() => onNewGame('DYNASTY')} className="bg-primary text-text-dark border-primary hover:bg-secondary">New Dynasty</Button>
+                <Button onClick={() => onNewGame('MY_CAREER')} className="bg-secondary/50 border-secondary hover:bg-secondary/80">New MyCareer</Button>
+            </div>
+            <Button onClick={() => onNavigate('GOD_MODE')} className={godModeUnlocked ? 'bg-green-700/50 border-green-500 hover:bg-green-600' : 'bg-gray-800 border-gray-600 hover:bg-gray-700'}>
+                {godModeUnlocked ? 'God Mode Unlocked' : 'God Mode'}
+            </Button>
+        </div>
     </div>
 );
 
@@ -237,12 +331,12 @@ const GodModeSettingsScreen: React.FC<{ settings: GodModeState, onToggle: (setti
 const TeamSelectionScreen: React.FC<{ teams: Team[], onSelect: (teamId: number) => void, title?: string }> = ({ teams, onSelect, title = "Select Your Team" }) => (
     <div className="max-w-2xl mx-auto p-4">
         <h2 className="text-3xl font-press-start text-primary text-center my-6">{title}</h2>
-        {(['AAA', 'AA', 'A'] as WVClass[]).map(wvClass => {
+        {(['AAAA', 'AAA', 'AA', 'A'] as WVClass[]).map(wvClass => {
             const classTeams = teams.filter(t => t.class === wvClass);
             if (classTeams.length === 0) return null;
             return (
                 <div key={wvClass} className="mb-6">
-                    <h3 className="text-2xl font-press-start text-tertiary mb-2">Class {wvClass}</h3>
+                    <h3 className="text-2xl font-press-start text-tertiary mb-2">Class {formatWVClass(wvClass)}</h3>
                     <div className="space-y-2">
                         {classTeams.map(team => (
                             <Button key={team.id} onClick={() => onSelect(team.id)}>
@@ -339,7 +433,7 @@ const StatBlock: React.FC<{ stats: PlayerStats, title: string }> = ({ stats, tit
 );
 
 
-const PlayerProfileModal: React.FC<{ player: Player, onUpgrade: (attr: keyof Player['attributes']) => void, onClose: () => void, isGodEditable: boolean, onEdit: (p: Player, newName: string, newAttrs: Player['attributes']) => void, onMovePlayerRosterStatus: (playerId: string) => void, committedCollege: CollegeOffer | null }> = ({ player, onUpgrade, onClose, isGodEditable, onEdit, onMovePlayerRosterStatus, committedCollege }) => {
+const PlayerProfileModal: React.FC<{ player: Player, onUpgrade: (attr: keyof Player['attributes']) => void, onUpgradeDynasty?: (playerId: string, attr: keyof Player['attributes']) => void, canUpgradePlayers: boolean, onClose: () => void, isGodEditable: boolean, onEdit: (p: Player, newName: string, newAttrs: Player['attributes']) => void, onMovePlayerRosterStatus: (playerId: string) => void, committedCollege: CollegeOffer | null }> = ({ player, onUpgrade, onUpgradeDynasty, canUpgradePlayers, onClose, isGodEditable, onEdit, onMovePlayerRosterStatus, committedCollege }) => {
     const [editableAttrs, setEditableAttrs] = React.useState(player.attributes);
     const [editableName, setEditableName] = React.useState(player.name);
     const [isEditing, setIsEditing] = React.useState(false);
@@ -410,8 +504,8 @@ const PlayerProfileModal: React.FC<{ player: Player, onUpgrade: (attr: keyof Pla
                             ) : (
                                 <span className={key === 'OVR' ? 'text-primary font-bold' : ''}>{value}</span>
                             )}
-                            {player.isPlayerCharacter && player.skillPoints! > 0 && key !== 'OVR' && !isEditing && (
-                                <button onClick={() => onUpgrade(key as keyof Player['attributes'])} className="px-2 py-1 text-xs bg-secondary border-secondary font-press-start hover:bg-secondary/70">+</button>
+                            {((player.isPlayerCharacter && (player.skillPoints || 0) > 0) || (canUpgradePlayers && key !== 'Potential')) && key !== 'OVR' && !isEditing && (
+                                <button onClick={() => canUpgradePlayers ? onUpgradeDynasty?.(player.id, key as keyof Player['attributes']) : onUpgrade(key as keyof Player['attributes'])} className="px-2 py-1 text-xs bg-secondary border-secondary font-press-start hover:bg-secondary/70">+</button>
                             )}
                         </div>
                     ))}
@@ -434,10 +528,10 @@ const PlayerProfileModal: React.FC<{ player: Player, onUpgrade: (attr: keyof Pla
 };
 
 
-const RosterScreen: React.FC<{ gameState: GameState, onUpgradeAttribute: (attr: keyof Player['attributes']) => void, onEditPlayer: (p: Player, newName: string, newAttrs: Player['attributes']) => void, onMovePlayer: (playerId: string) => void }> = ({ gameState, onUpgradeAttribute, onEditPlayer, onMovePlayer }) => {
+const RosterScreen: React.FC<{ gameState: GameState, onUpgradeAttribute: (attr: keyof Player['attributes']) => void, onUpgradeDynasty: (playerId: string, attr: keyof Player['attributes']) => void, onEditPlayer: (p: Player, newName: string, newAttrs: Player['attributes']) => void, onMovePlayer: (playerId: string) => void }> = ({ gameState, onUpgradeAttribute, onUpgradeDynasty, onEditPlayer, onMovePlayer }) => {
     const [selectedPlayer, setSelectedPlayer] = React.useState<Player | null>(null);
     const myTeam = gameState.teams.find(t => t.id === gameState.myTeamId);
-    const isGodEditable = gameState.godMode?.isEnabled && gameState.godMode.canEditPlayers;
+    const isGodEditable = Boolean(gameState.godMode?.isEnabled && gameState.godMode.canEditPlayers);
 
     React.useEffect(() => {
         if (selectedPlayer && gameState.myTeamId) {
@@ -483,7 +577,7 @@ const RosterScreen: React.FC<{ gameState: GameState, onUpgradeAttribute: (attr: 
                     </tbody>
                 </table>
             </div>
-            {selectedPlayer && <PlayerProfileModal player={selectedPlayer} onClose={() => setSelectedPlayer(null)} onUpgrade={onUpgradeAttribute} isGodEditable={isGodEditable} onEdit={onEditPlayer} onMovePlayerRosterStatus={onMovePlayer} committedCollege={gameState.committedCollege} />}
+            {selectedPlayer && <PlayerProfileModal player={selectedPlayer} onClose={() => setSelectedPlayer(null)} onUpgrade={onUpgradeAttribute} onUpgradeDynasty={onUpgradeDynasty} canUpgradePlayers={gameState.gameMode === 'DYNASTY'} isGodEditable={isGodEditable} onEdit={onEditPlayer} onMovePlayerRosterStatus={onMovePlayer} committedCollege={gameState.committedCollege} />}
         </div>
     );
 };
@@ -610,13 +704,25 @@ const ScoutingReportModal: React.FC<{ report: ScoutingReport | null, onClose: ()
 };
 
 const CoachScreen: React.FC<{ coach: GameState['coach'], onUpgrade: (skill: string) => void }> = ({ coach, onUpgrade }) => {
+    const archetypeDetails: Record<GameState['coach']['archetype'], { focus: string, bonus: string }> = {
+        Motivator: { focus: 'Morale, chemistry, and comeback football', bonus: '+ confidence after close games' },
+        Strategist: { focus: 'Scouting, playbooks, and in-game adjustments', bonus: '+ preparation against known opponents' },
+        Recruiter: { focus: 'Pipeline strength, offers, and player development', bonus: '+ recruiting interest and roster depth' },
+    };
+    const profile = archetypeDetails[coach.archetype];
     return (
         <div>
             <h2 className="text-2xl font-press-start text-primary mb-4 p-4">Coach Hub</h2>
-            <div className="p-4 bg-black/50 border border-primary mb-4">
-                <p>Name: {coach.name}</p>
-                <p>Archetype: {coach.archetype}</p>
-                <p>Coaching Points: <span className="text-primary">{coach.points}</span></p>
+            <div className="p-4 grid grid-cols-2 md:grid-cols-5 gap-3 mb-4">
+                <div className="p-3 bg-black/50 border-l-4 border-primary"><span className="text-xs">COACH</span><strong className="block">{coach.name}</strong></div>
+                <div className="p-3 bg-black/50 border-l-4 border-secondary"><span className="text-xs">ARCHETYPE</span><strong className="block text-primary">{coach.archetype}</strong></div>
+                <div className="p-3 bg-black/50 border-l-4 border-tertiary"><span className="text-xs">POINTS</span><strong className="block text-primary">{coach.points}</strong></div>
+                <div className="p-3 bg-black/50 border-l-4 border-primary"><span className="text-xs">WINS</span><strong className="block text-primary">{coach.totalWins}</strong></div>
+                <div className="p-3 bg-black/50 border-l-4 border-secondary"><span className="text-xs">TITLES</span><strong className="block text-primary">{coach.championships}</strong></div>
+            </div>
+            <div className="p-4 bg-secondary/20 border border-secondary mb-4">
+                <h3 className="text-lg font-press-start text-primary">Coaching identity: {profile.focus}</h3>
+                <p className="mt-2">Current program bonus: <span className="text-tertiary">{profile.bonus}</span>. Upgrade skills to shape how the program recruits, prepares, and finishes games.</p>
             </div>
             <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
                 {Object.keys(coach.skillTree).map((key) => {
@@ -649,7 +755,7 @@ const StandingsScreen: React.FC<{ teams: Team[], rankings: GameState['nationalRa
                     if (!team) return null;
                     return (
                         <li key={teamId} className="p-2 flex justify-between bg-black/50 mb-2 border-l-4 border-primary">
-                            <span><span className="font-press-start">{rank}.</span> {team.name} ({team.class})</span>
+                            <span><span className="font-press-start">{rank}.</span> {team.name} (Class {formatWVClass(team.class)})</span>
                             <span>({team.record.wins}-{team.record.losses}) OVR: {team.ovr}</span>
                         </li>
                     )
@@ -664,7 +770,8 @@ const FacilitiesScreen: React.FC<{ facilities: GameState['facilities'], funds: n
         coaching: "Improves in-game performance and play calling.",
         training: "Boosts player progression and adds offseason training slots.",
         rehab: "Reduces injury duration and severity.",
-        tutoring: "Reduces chance of players becoming academically ineligible."
+        tutoring: "Reduces chance of players becoming academically ineligible.",
+        stadium: "Improves home-field advantage, attendance, and game-day revenue."
     };
 
     return (
@@ -764,7 +871,7 @@ const JVHubScreen: React.FC<{ onNavigate: (s: Screen) => void; }> = ({ onNavigat
     </div>
 );
 
-const JVRosterScreen: React.FC<{ gameState: GameState, onMovePlayer: (playerId: string) => void, onUpgradeAttribute: (attr: keyof Player['attributes']) => void, onEditPlayer: (p: Player, newName: string, newAttrs: Player['attributes']) => void }> = ({ gameState, onMovePlayer, onUpgradeAttribute, onEditPlayer }) => {
+const JVRosterScreen: React.FC<{ gameState: GameState, onMovePlayer: (playerId: string) => void, onUpgradeAttribute: (attr: keyof Player['attributes']) => void, onUpgradeDynasty: (playerId: string, attr: keyof Player['attributes']) => void, onEditPlayer: (p: Player, newName: string, newAttrs: Player['attributes']) => void }> = ({ gameState, onMovePlayer, onUpgradeAttribute, onUpgradeDynasty, onEditPlayer }) => {
     const [selectedPlayer, setSelectedPlayer] = React.useState<Player | null>(null);
     const myTeam = gameState.teams.find(t => t.id === gameState.myTeamId);
 
@@ -809,7 +916,7 @@ const JVRosterScreen: React.FC<{ gameState: GameState, onMovePlayer: (playerId: 
                     </tbody>
                 </table>
             </div>
-            {selectedPlayer && <PlayerProfileModal player={selectedPlayer} onClose={() => setSelectedPlayer(null)} onUpgrade={onUpgradeAttribute} isGodEditable={false} onEdit={onEditPlayer} onMovePlayerRosterStatus={onMovePlayer} committedCollege={gameState.committedCollege} />}
+            {selectedPlayer && <PlayerProfileModal player={selectedPlayer} onClose={() => setSelectedPlayer(null)} onUpgrade={onUpgradeAttribute} onUpgradeDynasty={onUpgradeDynasty} canUpgradePlayers={gameState.gameMode === 'DYNASTY'} isGodEditable={false} onEdit={onEditPlayer} onMovePlayerRosterStatus={onMovePlayer} committedCollege={gameState.committedCollege} />}
         </div>
     );
 };
@@ -1068,7 +1175,7 @@ const HallOfFameScreen: React.FC<{ inductees: HallOfFameInductee[] }> = ({ induc
             {inductees.length === 0 && <p>No inductees yet.</p>}
             {inductees.map((inductee, i) => (
                 <div key={i} className="p-3 bg-black/50 border-l-4 border-primary">
-                    <p className="font-bold text-lg">{inductee.details.name || (inductee.details as TeamHOFDetails).teamName} <span className="text-sm text-tertiary">({inductee.type}, Class of {inductee.yearInducted})</span></p>
+                    <p className="font-bold text-lg">{'name' in inductee.details ? inductee.details.name : inductee.details.teamName} <span className="text-sm text-tertiary">({inductee.type}, Class of {inductee.yearInducted})</span></p>
                     {inductee.type === 'Player' && <p>{(inductee.details as PlayerHOFDetails).position}</p>}
                 </div>
             ))}
@@ -1149,7 +1256,7 @@ const PlayoffsHubScreen: React.FC<{ gameState: GameState }> = ({ gameState }) =>
     );
 };
 
-const TrainingCampScreen: React.FC<{ gameState: GameState, onTrain: (assignments: { playerId: string, focus: TrainingFocus }[]) => void, onAdvance: () => void }> = ({ gameState, onTrain, onAdvance }) => {
+const TrainingCampScreen: React.FC<{ gameState: GameState, onAdvance: (assignments: { playerId: string, focus: TrainingFocus }[]) => void }> = ({ gameState, onAdvance }) => {
     const myTeam = gameState.teams.find(t => t.id === gameState.myTeamId);
     if (!myTeam) return null;
 
@@ -1167,7 +1274,19 @@ const TrainingCampScreen: React.FC<{ gameState: GameState, onTrain: (assignments
 
     const handleConfirm = () => {
         const assignmentList = Object.entries(assignments).map(([playerId, focus]) => ({ playerId, focus }));
-        onTrain(assignmentList);
+        onAdvance(assignmentList);
+    };
+
+    const handleAutoAssign = () => {
+        const available = myTeam.roster.filter(p => p.year !== 'SR' && !assignments[p.id]);
+        const autoFocus: TrainingFocus[] = ['Physical', 'Passing Offense', 'Rushing Offense', 'Pass Defense', 'Rush Defense', 'Special Teams'];
+        setAssignments(prev => {
+            const next = { ...prev };
+            available.slice(0, trainingSlots - Object.keys(prev).length).forEach((player, index) => {
+                next[player.id] = autoFocus[index % autoFocus.length];
+            });
+            return next;
+        });
     };
 
     return (
@@ -1200,7 +1319,8 @@ const TrainingCampScreen: React.FC<{ gameState: GameState, onTrain: (assignments
                 </table>
             </div>
             <div className="p-4 flex gap-4">
-                <Button onClick={handleConfirm} className="text-center">Confirm Training</Button>
+                <Button onClick={handleAutoAssign} className="text-center">Auto Assign</Button>
+                <Button onClick={handleConfirm} className="text-center">Complete Training & Start Next Season</Button>
             </div>
         </div>
     );
@@ -1323,17 +1443,55 @@ const CommitmentHubScreen: React.FC<{ gameState: GameState, onCommit: (offer: Co
 
 
 const TeamStatsScreen: React.FC<{ team: Team | undefined }> = ({ team }) => {
+    const [activeTab, setActiveTab] = React.useState<'Program' | 'Offense' | 'Defense' | 'Development'>('Program');
     if (!team) return <div>No team data.</div>;
-    // FIX: Changed to call the newly exported getTeamStats function.
     const stats = GameService.getTeamStats(team);
+    const roster = team.roster.filter(player => player.rosterStatus !== 'JV');
+    const total = (select: (player: Player) => number) => roster.reduce((sum, player) => sum + select(player), 0);
+    const games = Math.max(1, team.record.wins + team.record.losses);
+    const topPlayer = [...roster].sort((a, b) => b.attributes.OVR - a.attributes.OVR)[0];
+    const averageMorale = Math.round(total(player => player.morale) / Math.max(1, roster.length));
+    const reports: Record<typeof activeTab, { label: string; value: string | number }[]> = {
+        Program: [
+            ...Object.entries(stats).map(([label, value]) => ({ label, value })),
+            { label: 'Record', value: `${team.record.wins}-${team.record.losses}` },
+            { label: 'Conference record', value: `${team.confRecord.wins}-${team.confRecord.losses}` },
+            { label: 'Varsity roster', value: roster.length },
+        ],
+        Offense: [
+            { label: 'Passing YPG', value: Math.round(total(player => player.seasonStats.passYds) / games) },
+            { label: 'Passing TDs', value: total(player => player.seasonStats.passTDs) },
+            { label: 'Rushing YPG', value: Math.round(total(player => player.seasonStats.rushYds) / games) },
+            { label: 'Rushing TDs', value: total(player => player.seasonStats.rushTDs) },
+            { label: 'Receiving yards', value: total(player => player.seasonStats.recYds) },
+            { label: 'Receiving TDs', value: total(player => player.seasonStats.recTDs) },
+        ],
+        Defense: [
+            { label: 'Tackles', value: total(player => player.seasonStats.tackles) },
+            { label: 'Tackles per game', value: Math.round(total(player => player.seasonStats.tackles) / games) },
+            { label: 'Sacks', value: total(player => player.seasonStats.sacks) },
+            { label: 'Interceptions', value: total(player => player.seasonStats.ints) },
+            { label: 'Available defenders', value: roster.filter(player => ['DL', 'LB', 'DB'].includes(player.position) && player.isInjured === 0).length },
+        ],
+        Development: [
+            { label: 'Top player', value: topPlayer ? `${topPlayer.name} · ${topPlayer.attributes.OVR} OVR` : 'No players' },
+            { label: 'Average morale', value: `${averageMorale}%` },
+            { label: 'Average potential', value: Math.round(total(player => player.attributes.Potential) / Math.max(1, roster.length)) },
+            { label: 'Players improving', value: roster.filter(player => player.attributes.Potential > player.attributes.OVR).length },
+            { label: 'Injured players', value: roster.filter(player => player.isInjured > 0).length },
+        ],
+    };
     return (
         <div>
             <h2 className="text-2xl font-press-start text-primary mb-4 p-4">{team.name} Team Stats</h2>
-             <div className="p-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {Object.entries(stats).map(([stat, value]) => (
-                    <div key={stat} className="p-4 border-2 border-primary bg-black/50 text-center">
-                        <h3 className="text-xl font-press-start text-primary mb-2">{stat}</h3>
-                        <p className="text-2xl font-bold">{value.toLocaleString()}</p>
+            <div className="px-4" role="tablist" aria-label="Team stat reports">
+                {(['Program', 'Offense', 'Defense', 'Development'] as const).map(tab => <button key={tab} role="tab" aria-selected={activeTab === tab} onClick={() => setActiveTab(tab)} className={`mr-2 mb-2 border-b-2 px-3 py-2 text-sm uppercase ${activeTab === tab ? 'border-primary text-primary' : 'border-transparent text-gray-400 hover:text-white'}`}>{tab}</button>)}
+            </div>
+            <div className="p-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3" role="tabpanel">
+                {reports[activeTab].map(({ label, value }) => (
+                    <div key={label} className="border border-gray-700 bg-black/40 p-4">
+                        <h3 className="text-xs uppercase tracking-wide text-gray-400">{label}</h3>
+                        <p className="mt-2 break-words text-xl font-bold text-primary">{typeof value === 'number' ? value.toLocaleString() : value}</p>
                     </div>
                 ))}
             </div>
@@ -1387,6 +1545,77 @@ const PlaceholderScreen: React.FC<{ title: string }> = ({ title }) => (
     </div>
 );
 
+const AlumniScreen: React.FC<{ alumni: GameState['alumni']; archive: GameState['careerArchive'] }> = ({ alumni, archive }) => (
+    <div>
+        <h2 className="text-2xl font-press-start text-primary mb-4 p-4">Senior Destinations</h2>
+        <div className="p-4 grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div className="p-3 bg-black/50 border-l-4 border-primary"><span className="text-xs">ARCHIVED</span><strong className="block text-2xl text-primary">{alumni.length}</strong></div>
+            <div className="p-3 bg-black/50 border-l-4 border-secondary"><span className="text-xs">COLLEGE</span><strong className="block text-2xl text-primary">{alumni.filter(a => a.status === 'College').length}</strong></div>
+            <div className="p-3 bg-black/50 border-l-4 border-tertiary"><span className="text-xs">NFL</span><strong className="block text-2xl text-primary">{alumni.filter(a => a.status === 'NFL').length}</strong></div>
+            <div className="p-3 bg-black/50 border-l-4 border-red-500"><span className="text-xs">WORKING / LOCAL</span><strong className="block text-2xl text-primary">{alumni.filter(a => a.status === 'Working').length}</strong></div>
+        </div>
+        <div className="p-4 space-y-2">
+            {alumni.length === 0 && <p className="p-4 bg-black/50">No seniors have graduated yet. Finish a season to build the archive.</p>}
+            {alumni.map(player => (
+                <div key={player.globalPlayerId} className="p-4 bg-black/50 border border-gray-700 flex flex-col md:flex-row md:items-center md:justify-between gap-2">
+                    <div><p className="font-bold text-lg">{player.playerName} <span className="text-tertiary">({player.position})</span></p><p className="text-sm">Season {player.graduationSeason} · {player.highSchoolTeam}</p></div>
+                    <div className="text-right"><p className="text-primary font-bold">{player.destination}</p><p className="text-xs uppercase">{player.status}</p></div>
+                </div>
+            ))}
+            {archive.length > alumni.length && <p className="text-xs text-tertiary">{archive.length - alumni.length} additional career records are preserved in the archive.</p>}
+        </div>
+    </div>
+);
+
+const CollegeScheduleScreen: React.FC<{ gameState: GameState }> = ({ gameState }) => {
+    const college = gameState.collegeGameState;
+    if (!college) return <PlaceholderScreen title="College Schedule" />;
+    const team = college.teams.find(candidate => candidate.roster.some(player => player.id === gameState.myPlayerId)) || college.teams[0];
+    const schedule = team ? college.schedule[team.id] || [] : [];
+    return <div><h2 className="text-2xl font-press-start text-primary mb-4 p-4">College Schedule</h2><div className="p-4 space-y-2">
+        {team && <p className="mb-4">{team.name} · {college.season} season · Week {college.week} · {team.record.wins}-{team.record.losses}</p>}
+        {schedule.length === 0 && <p>No schedule has been generated yet.</p>}
+        {schedule.map(game => { const opponent = college.teams[game.opponentId]; return <div key={game.week} className="p-3 bg-black/50 border-l-4 border-primary flex justify-between"><span>Week {game.week} · {game.isHome ? 'vs' : '@'} {opponent?.name || 'Unknown opponent'}</span><span>{game.result ? `${game.result.myScore}-${game.result.opponentScore}` : 'UPCOMING'}</span></div>; })}
+    </div></div>;
+};
+
+const CollegeStatsScreen: React.FC<{ gameState: GameState }> = ({ gameState }) => {
+    const college = gameState.collegeGameState;
+    if (!college) return <PlaceholderScreen title="College Leaders" />;
+    const players = college.teams.flatMap(team => team.roster.map(player => ({ player, team: team.name })));
+    const production = (player: Player) => {
+        const stats = player.collegeSeasonStats;
+        return stats.passYds + stats.rushYds + stats.recYds + (stats.passTDs + stats.rushTDs + stats.recTDs) * 100 + player.attributes.OVR * 8;
+    };
+    const leaders = [...players].sort((a, b) => production(b.player) - production(a.player)).slice(0, 12);
+    return <div><h2 className="text-2xl font-press-start text-primary mb-4 p-4">College Leaders</h2><div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+        {leaders.map(({ player, team }, index) => <div key={player.id} className="p-3 bg-black/50 border border-gray-700"><div className="flex justify-between"><strong>{index + 1}. {player.name}</strong><span className="text-primary">{player.attributes.OVR} OVR</span></div><p className="text-xs">{player.position} · {team}</p><p className="text-sm mt-2">GP {player.collegeSeasonStats?.gamesPlayed || 0} · Pass TD {player.collegeSeasonStats?.passTDs || 0} · Rush YD {player.collegeSeasonStats?.rushYds || 0} · Rec YD {player.collegeSeasonStats?.recYds || 0}</p></div>)}
+    </div></div>;
+};
+
+const CollegeAwardsScreen: React.FC<{ gameState: GameState }> = ({ gameState }) => {
+    const awards = gameState.collegeGameState?.awards || [];
+    return <div><h2 className="text-2xl font-press-start text-primary mb-4 p-4">College Awards</h2><div className="p-4 space-y-2">
+        {awards.length === 0 && <p className="p-4 bg-black/50">Awards are tracked here as the college season develops.</p>}
+        {awards.map((award, index) => <div key={`${award.award}-${index}`} className="p-4 bg-black/50 border-l-4 border-primary flex justify-between"><span>{award.award}</span><span className="text-tertiary">Season {award.season}{award.playerName ? ` · ${award.playerName}` : ''}</span></div>)}
+    </div></div>;
+};
+
+const CollegeInterviewScreen: React.FC<{ gameState: GameState, onAnswer: (answer: 'leadership' | 'team' | 'resilience') => void }> = ({ gameState, onAnswer }) => {
+    const college = gameState.collegeGameState;
+    if (!college) return <PlaceholderScreen title="Draft Interview" />;
+    return <div><h2 className="text-2xl font-press-start text-primary mb-4 p-4">Draft Interview</h2><div className="p-4 max-w-2xl space-y-4">
+        <p className="bg-black/50 p-4">Scouts want to know what kind of teammate and competitor you will be at the next level.</p>
+        <p className="text-tertiary">Current interview grade: {college.interviewScore || 50}/100</p>
+        {!college.interviewCompleted ? <div className="space-y-2">
+            <Button onClick={() => onAnswer('leadership')}>Talk about leading the locker room</Button>
+            <Button onClick={() => onAnswer('team')}>Talk about making teammates better</Button>
+            <Button onClick={() => onAnswer('resilience')}>Talk about responding to adversity</Button>
+        </div> : <p className="border-l-4 border-primary p-4">Interview complete. Your answer is included in your draft evaluation.</p>}
+        <div className="grid grid-cols-2 gap-3"><div className="p-3 bg-black/50">GPA<strong className="block text-primary">{(college.academicGpa || 3.2).toFixed(2)}</strong></div><div className="p-3 bg-black/50">Draft Stock<strong className="block text-primary">{college.draftStock || 'Building'}</strong></div></div>
+    </div></div>;
+};
+
 const TeamProfileHub: React.FC<{ onNavigate: (s: Screen) => void; onAdvance: () => void; gameState: GameState; unreadMessages: number; onSimToOffseason: () => void; onPlayGame: (game: Game) => void; }> = ({ onNavigate, onAdvance, gameState, unreadMessages, onSimToOffseason, onPlayGame }) => {
     const { week, isEliminated, myTeamId } = gameState;
     const isOffseason = week > 15;
@@ -1409,6 +1638,20 @@ const TeamProfileHub: React.FC<{ onNavigate: (s: Screen) => void; onAdvance: () 
     const myTeam = gameState.teams.find(t => t.id === myTeamId);
     const currentGame = myTeamId ? gameState.schedule[myTeamId]?.find(g => g.week === week) : null;
     const canPlay = !isOffseason && !isEliminated && currentGame && !currentGame.result;
+    const opponent = currentGame ? gameState.teams.find(team => team.id === currentGame.opponentId) : undefined;
+    const varsityRoster = myTeam?.roster.filter(player => player.rosterStatus !== 'JV') || [];
+    const positionTargets: [Position, number][] = [['QB', 1], ['RB', 2], ['WR', 3], ['OL', 3], ['DL', 2], ['LB', 2], ['DB', 2]];
+    const rosterNeeds = positionTargets
+        .map(([position, target]) => ({ position, count: varsityRoster.filter(player => player.position === position).length, target }))
+        .filter(group => group.count < group.target)
+        .slice(0, 4);
+    const recentResults = (myTeamId ? gameState.schedule[myTeamId] || [] : [])
+        .filter(game => game.result && game.week < week)
+        .sort((a, b) => b.week - a.week)
+        .slice(0, 3);
+    const stateRank = gameState.nationalRankings.find(entry => entry.teamId === myTeamId)?.rank;
+    const injuredCount = varsityRoster.filter(player => player.isInjured > 0).length;
+    const recruitingClassSize = gameState.signedRecruits.length;
 
     return (
         <div className="p-4">
@@ -1416,9 +1659,38 @@ const TeamProfileHub: React.FC<{ onNavigate: (s: Screen) => void; onAdvance: () 
                 <h2 className="text-2xl font-press-start text-primary">Team Hub</h2>
                 {myTeam && <p>Chemistry: <span className="text-primary">{myTeam.chemistry}%</span></p>}
             </div>
+            <section className="mb-6 grid gap-3 lg:grid-cols-[1.2fr_0.8fr]" aria-label="Weekly program report">
+                <div className="border-2 border-primary bg-black/50 p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                            <p className="text-xs uppercase text-tertiary">{isOffseason ? `Season ${gameState.season} · Offseason` : `Season ${gameState.season} · Week ${week}`}</p>
+                            <h3 className="mt-2 font-press-start text-lg text-primary">{opponent ? `${currentGame?.isHome ? 'Home' : 'Away'} matchup` : 'Program checkpoint'}</h3>
+                        </div>
+                        <p className="text-sm text-right">{stateRank ? `State rank #${stateRank}` : `Class ${myTeam ? formatWVClass(myTeam.class) : '-'}`}</p>
+                    </div>
+                    {opponent ? (
+                        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-gray-700 pt-3">
+                            <div><p className="text-xl font-bold">{opponent.name}</p><p className="text-sm text-gray-400">{currentGame?.isRivalryGame ? 'Rivalry game' : 'Regular season'} · {opponent.record.wins}-{opponent.record.losses} · {opponent.ovr} OVR</p></div>
+                            <div className="text-right"><p className="text-primary">{currentGame?.weather || 'Weather TBD'}</p><p className="text-xs uppercase">{currentGame?.result ? `${currentGame.result.myScore}-${currentGame.result.opponentScore} final` : canPlay ? 'Game ready' : 'Upcoming'}</p></div>
+                        </div>
+                    ) : <p className="mt-3 border-t border-gray-700 pt-3 text-sm text-gray-300">Review development, facilities, and recruiting priorities before the next season begins.</p>}
+                    <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
+                        <span className="border border-gray-700 px-2 py-1">Record {myTeam?.record.wins || 0}-{myTeam?.record.losses || 0}</span>
+                        <span className="border border-gray-700 px-2 py-1">{injuredCount} injured</span>
+                        <span className="border border-gray-700 px-2 py-1">{recruitingClassSize} signed recruits</span>
+                    </div>
+                    {recentResults.length > 0 && <div className="mt-4 border-t border-gray-700 pt-3"><p className="mb-2 text-xs uppercase text-gray-400">Recent form</p><div className="flex flex-wrap gap-2">{recentResults.map(game => <span key={game.week} className="border border-gray-700 px-2 py-1 text-xs">W{game.week} · {game.result?.myScore}-{game.result?.opponentScore}</span>)}</div></div>}
+                </div>
+                <div className="border-2 border-secondary bg-black/50 p-4">
+                    <div className="flex items-center justify-between gap-2"><h3 className="font-press-start text-sm text-secondary">Roster watch</h3><span className="text-xs text-gray-400">Varsity depth</span></div>
+                    {rosterNeeds.length > 0 ? <ul className="mt-3 space-y-2">{rosterNeeds.map(group => <li key={group.position} className="flex justify-between border-b border-gray-800 pb-2 text-sm"><span>{group.position}</span><span className="text-tertiary">{group.count}/{group.target} target</span></li>)}</ul> : <p className="mt-3 text-sm text-green-300">Core position groups meet the baseline depth target.</p>}
+                    <div className="mt-4 grid grid-cols-2 gap-2"><Button onClick={() => onNavigate('ROSTER')} className="!p-2 text-center text-xs">Open Roster</Button><Button onClick={() => onNavigate('RECRUITMENT')} className="!p-2 text-center text-xs">Recruiting Board</Button></div>
+                    <p className="mt-3 text-xs text-gray-400">Recruiting budget: {gameState.recruitingPoints.toLocaleString()} points · {gameState.recruitingHours} hours</p>
+                </div>
+            </section>
             <div className="grid grid-cols-2 md:grid-cols-3 gap-4 mb-6">
                 {dynastyButtons.map(b => (
-                    <Button key={b.screen} onClick={() => onNavigate(b.screen)} className="relative flex flex-col items-center justify-center text-center !h-24">
+                    <Button key={b.screen} onClick={() => onNavigate(b.screen as Screen)} className="relative flex flex-col items-center justify-center text-center !h-24">
                         <b.icon className="w-8 h-8 mb-1" />
                         <span>{b.label}</span>
                         {b.screen === 'INBOX' && unreadMessages > 0 && (
@@ -1477,7 +1749,7 @@ const MyCareerHub: React.FC<{ onNavigate: (s: Screen) => void; onAdvance: () => 
             <h2 className="text-2xl font-press-start text-primary mb-4">MyCareer Hub</h2>
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 mb-6">
                 {careerButtons.map(b => (
-                     <Button key={b.screen} onClick={() => onNavigate(b.screen)} className="relative flex flex-col items-center justify-center text-center !h-24">
+                     <Button key={b.screen} onClick={() => onNavigate(b.screen as Screen)} className="relative flex flex-col items-center justify-center text-center !h-24">
                         <b.icon className="w-8 h-8 mb-1" />
                         <span>{b.label}</span>
                          {b.screen === 'INBOX' && unreadMessages > 0 && (
@@ -1502,18 +1774,38 @@ const MyCareerHub: React.FC<{ onNavigate: (s: Screen) => void; onAdvance: () => 
 const CollegeCareerHub: React.FC<{ onNavigate: (s: Screen) => void, onAdvance: () => void, gameState: GameState }> = ({ onNavigate, onAdvance, gameState }) => {
     const collegeState = gameState.collegeGameState;
     if (!collegeState) return null;
-    
+    const player = collegeState.teams.flatMap(team => team.roster).find(candidate => candidate.id === gameState.myPlayerId);
+    const collegeTeam = collegeState.teams.find(team => team.roster.some(candidate => candidate.id === gameState.myPlayerId)) || collegeState.teams[0];
+    const nextGame = collegeTeam ? collegeState.schedule[collegeTeam.id]?.find(game => game.week === collegeState.week) : undefined;
+    const opponent = nextGame ? collegeState.teams.find(team => team.id === String(nextGame.opponentId)) || collegeState.teams[nextGame.opponentId] : undefined;
+    const seasonNumber = ['FR', 'SO', 'JR', 'SR'].indexOf(collegeState.season) + 1;
+    const progress = Math.min(100, Math.round((Math.max(0, collegeState.week - 1) / 16) * 100));
     const hubButtons = [
         { screen: 'DORM_ROOM', icon: RosterIcon, label: 'Dorm Room' },
         { screen: 'COLLEGE_HALL_OF_CHAMPIONS', icon: TrophyIcon, label: 'Hall of Champions' },
+        { screen: 'COLLEGE_SCHEDULE', icon: ScheduleIcon, label: 'Schedule' },
+        { screen: 'COLLEGE_STATS', icon: ChartIcon, label: 'Leaders' },
+        { screen: 'COLLEGE_AWARDS', icon: AwardIcon, label: 'Awards' },
+        { screen: 'COLLEGE_INTERVIEW', icon: InboxIcon, label: 'Draft Interview' },
     ];
     
     return (
         <div className="p-4">
-            <h2 className="text-2xl font-press-start text-primary mb-4">College Hub</h2>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+            <div className="mb-4 flex flex-wrap items-end justify-between gap-3"><div><p className="text-xs uppercase text-tertiary">{collegeState.season} season · Year {seasonNumber}</p><h2 className="mt-2 text-2xl font-press-start text-primary">{collegeTeam?.name || 'College Hub'}</h2></div><p className="text-sm">{collegeTeam?.record.wins || 0}-{collegeTeam?.record.losses || 0} · {collegeTeam?.conference || 'Independent'}</p></div>
+            <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="border border-gray-700 bg-black/40 p-3"><p className="text-xs uppercase text-gray-400">Player</p><p className="mt-2 font-bold">{player?.name || 'Career player'}</p><p className="text-sm text-primary">{player?.position || '-'} · {player?.attributes.OVR || 0} OVR</p></div>
+                <div className="border border-gray-700 bg-black/40 p-3"><p className="text-xs uppercase text-gray-400">Academics</p><p className="mt-2 text-xl font-bold text-primary">{(collegeState.academicGpa || 3.2).toFixed(2)} GPA</p><p className="text-xs text-gray-400">Eligibility standing</p></div>
+                <div className="border border-gray-700 bg-black/40 p-3"><p className="text-xs uppercase text-gray-400">Draft outlook</p><p className="mt-2 text-xl font-bold text-primary">{collegeState.draftStock || 'Building'}</p><p className="text-xs text-gray-400">Interview {collegeState.interviewScore ?? 50}/100</p></div>
+                <div className="border border-gray-700 bg-black/40 p-3"><p className="text-xs uppercase text-gray-400">Season production</p><p className="mt-2 text-xl font-bold text-primary">{player?.collegeSeasonStats.gamesPlayed || 0} games</p><p className="text-xs text-gray-400">{player?.collegeSeasonStats.passTDs || 0} pass · {player?.collegeSeasonStats.rushTDs || 0} rush · {player?.collegeSeasonStats.recTDs || 0} rec TD</p></div>
+            </div>
+            <div className="mb-6 border-2 border-primary bg-black/50 p-4">
+                <div className="flex flex-wrap justify-between gap-2"><h3 className="font-press-start text-sm text-primary">Season progress</h3><span className="text-sm">Week {Math.min(collegeState.week, 16)} / 16</span></div>
+                <div className="mt-3 h-2 bg-gray-800"><div className="h-full bg-primary transition-all" style={{ width: `${progress}%` }} /></div>
+                <p className="mt-3 text-sm">{opponent ? `Next: ${nextGame?.isHome ? 'vs' : '@'} ${opponent.name} · ${opponent.ovr} OVR${nextGame?.isHome ? ' · Home field' : ''}` : collegeState.week > 12 ? 'Postseason and draft evaluation window' : 'No matchup scheduled this week.'}</p>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-6">
                 {hubButtons.map(b => (
-                    <Button key={b.screen} onClick={() => onNavigate(b.screen)} className="relative flex flex-col items-center justify-center text-center !h-24">
+                    <Button key={b.screen} onClick={() => onNavigate(b.screen as Screen)} className="relative flex flex-col items-center justify-center text-center !h-24">
                         <b.icon className="w-8 h-8 mb-1" />
                         <span>{b.label}</span>
                     </Button>
@@ -1522,6 +1814,32 @@ const CollegeCareerHub: React.FC<{ onNavigate: (s: Screen) => void, onAdvance: (
             <Button onClick={onAdvance} className="text-center bg-primary text-text-dark border-primary hover:bg-secondary">Sim Next Week</Button>
         </div>
     );
+};
+
+const ProCareerHub: React.FC<{ onAdvance: () => void, gameState: GameState }> = ({ onAdvance, gameState }) => {
+    const pro = gameState.proCareer;
+    if (!pro) return <PlaceholderScreen title="Pro Career" />;
+    const [activeTab, setActiveTab] = React.useState<'Overview' | 'Season stats' | 'Career stats' | 'Legacy'>('Overview');
+    const stats = activeTab === 'Season stats' ? pro.seasonStats : pro.careerStats;
+    const statRows = stats ? [
+        ['Games', stats.gamesPlayed], ['Pass yards', stats.passYds], ['Pass TD', stats.passTDs],
+        ['Rush yards', stats.rushYds], ['Rush TD', stats.rushTDs], ['Receiving yards', stats.recYds],
+        ['Receiving TD', stats.recTDs], ['Tackles', stats.tackles], ['Sacks', stats.sacks], ['Interceptions', stats.ints],
+    ] as [string, number][] : [];
+    return <div className="p-4"><h2 className="text-2xl font-press-start text-primary mb-4">Pro Career</h2>
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-6">
+            <div className="p-3 bg-black/50 border-l-4 border-primary"><span className="text-xs">TEAM</span><strong className="block">{pro.teamName}</strong></div>
+            <div className="p-3 bg-black/50 border-l-4 border-secondary"><span className="text-xs">ROLE</span><strong className="block text-primary">{pro.role}</strong></div>
+            <div className="p-3 bg-black/50 border-l-4 border-tertiary"><span className="text-xs">DRAFT</span><strong className="block text-primary">Round {pro.draftRound}</strong></div>
+            <div className="p-3 bg-black/50 border-l-4 border-primary"><span className="text-xs">RECORD</span><strong className="block text-primary">{pro.record.wins}-{pro.record.losses}</strong></div>
+            <div className="p-3 bg-black/50 border-l-4 border-secondary"><span className="text-xs">SALARY</span><strong className="block text-primary">${pro.salary.toLocaleString()}</strong></div>
+        </div>
+        <div className="mb-4 border-b border-gray-700" role="tablist" aria-label="Pro career reports">{(['Overview', 'Season stats', 'Career stats', 'Legacy'] as const).map(tab => <button key={tab} role="tab" aria-selected={activeTab === tab} onClick={() => setActiveTab(tab)} className={`mr-3 border-b-2 px-2 py-3 text-sm ${activeTab === tab ? 'border-primary text-primary' : 'border-transparent text-gray-400 hover:text-white'}`}>{tab}</button>)}</div>
+        {activeTab === 'Overview' && <div className="grid gap-4 md:grid-cols-2"><div className="border border-gray-700 bg-black/40 p-4"><h3 className="font-press-start text-sm text-primary mb-3">Season objectives</h3>{pro.goals.map((goal, index) => <p key={goal} className="border-b border-gray-700 py-2 text-sm">{index + 1}. {goal}</p>)}<p className="mt-3 text-xs text-gray-400">Season {pro.season} · Week {pro.week} of 18 · {pro.contractYears} contract years</p></div><div className="border border-gray-700 bg-black/40 p-4"><h3 className="font-press-start text-sm text-secondary mb-3">Draft profile</h3><p>{pro.playerName} · {pro.position}</p><p className="mt-2 text-sm">Round {pro.draftRound}, pick {pro.draftPick} ({pro.overallPick} overall)</p><p className="mt-2 text-sm">Current role: <span className="text-primary">{pro.role}</span></p><p className="mt-2 text-sm">Record: {pro.record.wins}-{pro.record.losses}</p></div></div>}
+        {(activeTab === 'Season stats' || activeTab === 'Career stats') && <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">{statRows.map(([label, value]) => <div key={label} className="border border-gray-700 bg-black/40 p-3"><p className="text-xs uppercase text-gray-400">{label}</p><p className="mt-2 text-xl font-bold text-primary">{value.toLocaleString()}</p></div>)}</div>}
+        {activeTab === 'Legacy' && <div className="grid gap-4 md:grid-cols-2"><div className="border border-gray-700 bg-black/40 p-4"><h3 className="font-press-start text-sm text-primary mb-3">Career honors</h3>{pro.awards.length ? pro.awards.map((award, index) => <p key={`${award}-${index}`} className="border-b border-gray-700 py-2">{award}</p>) : <p className="text-sm text-gray-400">No honors yet. Keep building your pro resume.</p>}</div><div className="border border-gray-700 bg-black/40 p-4"><h3 className="font-press-start text-sm text-secondary mb-3">Career trail</h3>{gameState.proCareerPlayer?.legacy.map((entry, index) => <p key={`${entry}-${index}`} className="border-b border-gray-700 py-2 text-sm">{entry}</p>)}</div></div>}
+        <Button onClick={onAdvance} disabled={pro.isRetired} className="mt-5 text-center bg-primary text-text-dark border-primary">{pro.isRetired ? 'Career retired' : `Sim Pro Week ${pro.week} →`}</Button>
+    </div>;
 };
 
 const DormRoomScreen: React.FC<{ trophies: CollegeTrophy[] }> = ({ trophies }) => {
@@ -1766,8 +2084,8 @@ const CareerSummaryScreen: React.FC<{ summary: CareerSummary, onMainMenu: () => 
                 ))}
             </div>
             
-            {summary.isPlayer && summary.collegeCommitted && (
-                <Button onClick={onStartCollege} className="text-center mt-8 bg-secondary border-secondary">Start College Career</Button>
+            {summary.isPlayer && (
+                <Button onClick={onStartCollege} className="text-center mt-8 bg-secondary border-secondary">Start College Career{summary.collegeCommitted ? ` at ${summary.collegeCommitted}` : ''}</Button>
             )}
             <Button onClick={onMainMenu} className="text-center mt-2">Return to Main Menu</Button>
         </Modal>
@@ -1838,6 +2156,12 @@ const PlayGameScreen: React.FC<{ gameState: GameState, onPlayCall: (play: Custom
         }
     }
 
+    const fieldBallYardLine = isOffense ? activeGame.yardLine : 100 - activeGame.yardLine;
+    const fieldBallX = 90 + (fieldBallYardLine * 7.2);
+    const fieldFirstDownYardLine = Math.max(0, Math.min(100, fieldBallYardLine + (isOffense ? activeGame.distance : -activeGame.distance)));
+    const fieldFirstDownX = 90 + (fieldFirstDownYardLine * 7.2);
+    const momentumPercent = Math.max(0, Math.min(100, (activeGame.momentum + 100) / 2));
+
     return (
         <div className="p-4 max-w-4xl mx-auto">
             {/* Scoreboard */}
@@ -1856,6 +2180,60 @@ const PlayGameScreen: React.FC<{ gameState: GameState, onPlayCall: (play: Custom
                 </div>
             </div>
 
+            <section className="mb-4 border-2 border-secondary bg-black/50 p-3" aria-label="Live field position">
+                <div className="flex flex-wrap justify-between gap-2 text-xs uppercase tracking-wider mb-2">
+                    <span className="text-secondary">{myTeam.name} end zone</span>
+                    <span className="text-tertiary">{isOffense ? 'Drive moving right' : 'Drive moving left'}</span>
+                    <span className="text-primary">{opponent.name} end zone</span>
+                </div>
+                <svg viewBox="0 0 900 280" className="block w-full h-auto" role="img" aria-label={`Ball at the ${yardLineText()}, ${activeGame.down} down and ${activeGame.distance} yards to go`}>
+                    <rect x="0" y="0" width="900" height="280" fill="#245a39" />
+                    <rect x="0" y="18" width="90" height="244" fill="#bf593c" />
+                    <rect x="810" y="18" width="90" height="244" fill="#315ca8" />
+                    {Array.from({ length: 10 }, (_, index) => (
+                        <rect key={`stripe-${index}`} x={90 + index * 72} y="18" width="36" height="244" fill={index % 2 === 0 ? '#2c6842' : '#245a39'} />
+                    ))}
+                    <rect x="90" y="18" width="720" height="244" fill="none" stroke="#d9e8cf" strokeWidth="3" />
+                    {Array.from({ length: 11 }, (_, index) => {
+                        const x = 90 + index * 72;
+                        return (
+                            <g key={`yard-${index}`}>
+                                <line x1={x} y1="18" x2={x} y2="262" stroke="#d9e8cf" strokeOpacity="0.7" strokeWidth="2" />
+                                <text x={x + (index === 0 ? 9 : index === 10 ? -9 : 0)} y="48" textAnchor="middle" fill="#f4f0d8" fontSize="16" fontWeight="700">{Math.min(index, 10 - index) * 10}</text>
+                                <text x={x + (index === 0 ? 9 : index === 10 ? -9 : 0)} y="248" textAnchor="middle" fill="#f4f0d8" fontSize="16" fontWeight="700">{Math.min(index, 10 - index) * 10}</text>
+                            </g>
+                        );
+                    })}
+                    <line x1={fieldFirstDownX} y1="18" x2={fieldFirstDownX} y2="262" stroke="#f2c94c" strokeWidth="4" strokeDasharray="10 7" />
+                    <line x1={fieldBallX} y1="18" x2={fieldBallX} y2="262" stroke="#fff" strokeWidth="3" strokeOpacity="0.8" />
+                    <g fill="#f2a34f" stroke="#101a12" strokeWidth="2">
+                        {[-30, -15, 0, 15, 30].map((offset, index) => <circle key={`offense-line-${index}`} cx={Math.max(95, Math.min(805, fieldBallX - (isOffense ? 1 : -1) * 18))} cy={112 + offset} r="8" />)}
+                        <circle cx={Math.max(95, Math.min(805, fieldBallX - (isOffense ? 1 : -1) * 34))} cy="140" r="8" />
+                        <circle cx={Math.max(95, Math.min(805, fieldBallX - (isOffense ? 1 : -1) * 48))} cy="124" r="8" />
+                        <circle cx={Math.max(95, Math.min(805, fieldBallX - (isOffense ? 1 : -1) * 48))} cy="156" r="8" />
+                    </g>
+                    <g fill="#b9d8f0" stroke="#101a12" strokeWidth="2">
+                        {[-28, -14, 0, 14, 28].map((offset, index) => <circle key={`defense-line-${index}`} cx={Math.max(95, Math.min(805, fieldBallX + (isOffense ? 1 : -1) * 18))} cy={112 + offset} r="8" />)}
+                        <circle cx={Math.max(95, Math.min(805, fieldBallX + (isOffense ? 1 : -1) * 36))} cy="140" r="8" />
+                        <circle cx={Math.max(95, Math.min(805, fieldBallX + (isOffense ? 1 : -1) * 48))} cy="112" r="8" />
+                        <circle cx={Math.max(95, Math.min(805, fieldBallX + (isOffense ? 1 : -1) * 48))} cy="168" r="8" />
+                    </g>
+                    <ellipse cx={fieldBallX} cy="140" rx="8" ry="5" fill="#8b4b26" stroke="#fff" strokeWidth="2" />
+                    <text x="450" y="148" textAnchor="middle" fill="#f4f0d8" fontSize="24" fontWeight="700" opacity="0.75">50</text>
+                    <text x="45" y="145" textAnchor="middle" fill="#fff" fontSize="13" fontWeight="700" transform="rotate(-90 45 145)">HOME</text>
+                    <text x="855" y="145" textAnchor="middle" fill="#fff" fontSize="13" fontWeight="700" transform="rotate(90 855 145)">AWAY</text>
+                </svg>
+                <div className="mt-3 flex flex-wrap items-center gap-3 text-xs uppercase">
+                    <span className="text-primary">Team momentum</span>
+                    <span className="text-tertiary">Opponent</span>
+                    <div className="relative h-3 min-w-28 flex-1 overflow-hidden bg-sky-700">
+                        <div className="absolute inset-y-0 left-1/2 w-px bg-white/80" />
+                        <div className="absolute top-0 h-3 w-2 -translate-x-1/2 bg-primary" style={{ left: `${momentumPercent}%` }} />
+                    </div>
+                    <span className="text-primary">{activeGame.momentum > 0 ? '+' : ''}{activeGame.momentum}</span>
+                </div>
+            </section>
+
             {/* Game State */}
             <div className="text-center mb-4 p-2 bg-black/50 font-press-start">
                 <p>{activeGame.down}{['st', 'nd', 'rd', 'th'][activeGame.down - 1] || 'th'} & {activeGame.distance > 0 ? activeGame.distance : 'Goal'}</p>
@@ -1867,21 +2245,32 @@ const PlayGameScreen: React.FC<{ gameState: GameState, onPlayCall: (play: Custom
                 {/* Play Calling */}
                 <div className="md:col-span-1 space-y-2">
                     <h3 className="text-lg font-press-start text-tertiary mb-2">{isOffense ? "Offensive Plays" : "Defensive Plays"}</h3>
-                    {availablePlays.map(p => (
+                    {availablePlays.map((p, index) => (
                         <button 
                             key={p.id}
                             onClick={() => setSelectedPlay(p)}
-                            className={`w-full text-left p-2 border-2 transition-all ${selectedPlay?.id === p.id ? 'bg-primary text-text-dark border-primary' : 'bg-secondary/20 border-secondary'}`}
+                            aria-pressed={selectedPlay?.id === p.id}
+                            className={`w-full min-h-20 text-left p-3 border-2 transition-all ${selectedPlay?.id === p.id ? 'bg-primary text-text-dark border-primary' : 'bg-secondary/20 border-secondary hover:bg-secondary/40'}`}
                         >
-                            {p.name}
+                            <div className="flex items-center justify-between gap-2 text-[10px] uppercase opacity-75">
+                                <span>Call {String(index + 1).padStart(2, '0')}</span>
+                                <span>{p.formation}</span>
+                            </div>
+                            <p className="mt-1 font-bold">{p.name}</p>
+                            <p className="mt-1 text-xs normal-case">{'type' in p ? `${p.type} · ${p.concept || p.direction || 'Balanced'}` : `${p.coverage} · ${p.blitz === 'None' ? 'No blitz' : `${p.blitz} blitz`}`}</p>
                         </button>
                     ))}
                 </div>
                 {/* Play Log */}
                 <div className="md:col-span-2 bg-black/50 p-2 h-64 overflow-y-auto">
                     <h3 className="text-lg font-press-start text-tertiary mb-2">Play Log</h3>
-                    <div className="space-y-1 text-sm">
-                        {[...activeGame.playLog].reverse().map((log, i) => <p key={i}>{log}</p>)}
+                    <div className="space-y-2 text-sm">
+                        {[...activeGame.playLog].reverse().map((log, i) => (
+                            <div key={`${activeGame.playLog.length - i}-${log}`} className="flex gap-3 border-l-2 border-secondary/70 bg-white/5 px-3 py-2">
+                                <span className="shrink-0 font-press-start text-[10px] text-tertiary">{String(activeGame.playLog.length - i).padStart(2, '0')}</span>
+                                <p>{log}</p>
+                            </div>
+                        ))}
                     </div>
                 </div>
             </div>
@@ -1978,7 +2367,7 @@ export const App: React.FC = () => {
         try {
             const savedGame = localStorage.getItem(SAVE_GAME_KEY);
             if (savedGame) {
-                const loadedState = JSON.parse(savedGame);
+                const loadedState = GameService.migrateGameState(JSON.parse(savedGame) as GameState);
                 setGameState(loadedState);
                 if (loadedState.gameMode === 'DYNASTY') {
                     setCurrentScreen('TEAM_PROFILE_HUB');
@@ -1986,6 +2375,8 @@ export const App: React.FC = () => {
                     setCurrentScreen('MY_CAREER_HUB');
                 } else if (loadedState.gameMode === 'COLLEGE_CAREER') {
                     setCurrentScreen('COLLEGE_CAREER_HUB');
+                } else if (loadedState.gameMode === 'PRO_CAREER') {
+                    setCurrentScreen('PRO_CAREER_HUB');
                 } else if (loadedState.gameMode === 'DYNASTY_OVER' || loadedState.gameMode === 'CAREER_OVER') {
                     setCurrentScreen('CAREER_SUMMARY');
                 } else {
@@ -2037,6 +2428,17 @@ export const App: React.FC = () => {
             // FIX: Changed to call the newly exported advanceCollegeWeek function.
             setLoadingText(`Simulating College Week ${gameState.collegeGameState?.week}...`);
             const newState = GameService.advanceCollegeWeek(gameState);
+            setGameState(newState);
+            if (newState.gameMode === 'PRO_CAREER') {
+                setCurrentScreen('PRO_CAREER_HUB');
+            }
+            setLoadingText(null);
+            return;
+        }
+
+        if (gameState.gameMode === 'PRO_CAREER') {
+            setLoadingText(`Simulating Pro Week ${gameState.proCareer?.week || 1}...`);
+            const newState = GameService.advanceProWeek(gameState);
             setGameState(newState);
             setLoadingText(null);
             return;
@@ -2117,6 +2519,11 @@ export const App: React.FC = () => {
         setGameState(GameService.handleSpendSkillPoint(gameState, attr));
     };
 
+    const handleUpgradeDynastyPlayer = (playerId: string, attr: keyof Player['attributes']) => {
+        if (!gameState) return;
+        setGameState(GameService.upgradeDynastyPlayer(gameState, playerId, attr));
+    };
+
     const handlePractice = (type: string) => {
         if (!gameState) return;
         // FIX: Changed to call the newly exported handlePractice function.
@@ -2128,7 +2535,7 @@ export const App: React.FC = () => {
     const handleToggleGodMode = (setting: keyof GodModeState) => {
         if (!gameState || !gameState.godMode) return;
         const newGodModeState = { ...gameState.godMode, [setting]: !gameState.godMode[setting] };
-        let newState = { ...gameState, godMode: newGodModeState };
+        let newState: GameState = { ...gameState, godMode: newGodModeState };
         newState = GameService.applyImmediateGodModeEffects(newState, setting);
         setGameState(newState);
     };
@@ -2182,6 +2589,16 @@ export const App: React.FC = () => {
         setGameState(GameService.handleTrainingCamp(gameState, assignments));
         showNotification("Training complete!");
     };
+
+    const handleTrainingCampAndAdvance = (assignments: {playerId: string, focus: TrainingFocus}[]) => {
+        if (!gameState) return;
+        setLoadingText('Applying training and starting next season...');
+        const trainedState = GameService.handleTrainingCamp(gameState, assignments);
+        const nextState = GameService.prepareNextSeason(trainedState);
+        setGameState(nextState);
+        setCurrentScreen(nextState.gameMode?.endsWith('_OVER') ? 'CAREER_SUMMARY' : nextState.gameMode === 'DYNASTY' ? 'TEAM_PROFILE_HUB' : 'MY_CAREER_HUB');
+        setLoadingText(null);
+    };
     
     const handleSavePlaybook = (playbook: CustomPlaybook) => {
         if(!gameState) return;
@@ -2223,6 +2640,12 @@ export const App: React.FC = () => {
         setGameState(GameService.selectTop5Colleges(gameState, top5));
         showNotification("Top 5 saved!");
     }
+
+    const handleCollegeInterview = (answer: 'leadership' | 'team' | 'resilience') => {
+        if (!gameState) return;
+        setGameState(GameService.completeCollegeInterview(gameState, answer));
+        showNotification('Interview recorded for your draft profile.');
+    };
     
     const handlePlayGame = (game: Game) => {
         if(!gameState || !gameState.myTeamId) return;
@@ -2297,10 +2720,11 @@ export const App: React.FC = () => {
           case 'MY_CAREER_EXISTING_PLAYER_SELECTION': return <MyCareerExistingPlayerSelectionScreen gameState={gameState} onSelect={handleMyCareerExistingPlayerSelection} />;
           case 'TEAM_PROFILE_HUB': return <TeamProfileHub onNavigate={handleNavigate} onAdvance={advanceWeek} gameState={gameState} unreadMessages={unreadMessages} onSimToOffseason={handleSimToOffseason} onPlayGame={handlePlayGame} />;
           case 'MY_CAREER_HUB': return <MyCareerHub onNavigate={handleNavigate} onAdvance={advanceWeek} gameState={gameState} unreadMessages={unreadMessages} onSimToOffseason={handleSimToOffseason} onPlayGame={handlePlayGame} />;
-          case 'ROSTER': return <RosterScreen gameState={gameState} onUpgradeAttribute={handleUpgradeAttribute} onEditPlayer={handleEditPlayer} onMovePlayer={handleMovePlayer} />;
+          case 'ROSTER': return <RosterScreen gameState={gameState} onUpgradeAttribute={handleUpgradeAttribute} onUpgradeDynasty={handleUpgradeDynastyPlayer} onEditPlayer={handleEditPlayer} onMovePlayer={handleMovePlayer} />;
           case 'SCHEDULE': return <ScheduleScreen gameState={gameState} onScoutOpponent={handleScoutOpponent} onSimGame={advanceWeek} onPlayGame={handlePlayGame} onSimToOffseason={handleSimToOffseason} myPlayer={myPlayer} />;
           case 'STANDINGS': return <StandingsScreen teams={gameState.teams} rankings={gameState.nationalRankings} />;
           case 'FACILITIES': return <FacilitiesScreen facilities={gameState.facilities} funds={gameState.funds} onUpgrade={handleUpgradeFacility} />;
+          case 'SPONSORS': return <SponsorsScreen active={gameState.activeSponsor} available={gameState.availableSponsors} onSelect={handleSelectSponsor} />;
           case 'AWARDS': return <Modal title={`Season ${gameState.season} Awards`} onClose={() => handleNavigate(gameState.isOffseason ? (gameState.gameMode === 'MY_CAREER' ? 'MY_CAREER_TRANSFER_CHOICE' : 'TRAINING_CAMP') : 'TEAM_PROFILE_HUB' )}><AwardsModalContent awards={gameState.seasonAwards} season={gameState.season} /></Modal>
           case 'GOD_MODE_SETTINGS': return <GodModeSettingsScreen settings={gameState.godMode!} onToggle={handleToggleGodMode} onBack={() => handleNavigate(gameState.gameMode === 'DYNASTY' ? 'TEAM_PROFILE_HUB' : 'MY_CAREER_HUB')} gameMode={gameState.gameMode!} />;
           case 'RECRUITMENT': return <RecruitmentScreen recruits={gameState.recruits} points={gameState.recruitingPoints} onSign={handleSignRecruit} signedRecruits={gameState.signedRecruits} onFinish={handleFinishRecruiting} />;
@@ -2308,16 +2732,20 @@ export const App: React.FC = () => {
           case 'INBOX': return <InboxScreen messages={gameState.inbox} />;
           case 'TACTICS': return <TacticsScreen gameState={gameState} onSet={handleSetStrategy} />;
           case 'TROPHY_CASE': return <TrophyCaseScreen trophies={gameState.trophyCase} />;
-          case 'TRAINING_CAMP': return <TrainingCampScreen gameState={gameState} onTrain={handleTrainingCamp} onAdvance={() => handleNavigate('TRANSFER_PORTAL')} />;
+          case 'TRAINING_CAMP': return <TrainingCampScreen gameState={gameState} onAdvance={handleTrainingCampAndAdvance} />;
           case 'AWARD_RACES': return <AwardRacesScreen teams={gameState.teams} />;
           case 'STAFF': return <StaffScreen staff={gameState.staff} market={gameState.staffMarket} funds={gameState.funds} onHire={handleHireStaff} onFire={handleFireStaff} />;
           case 'HALL_OF_FAME': return <HallOfFameScreen inductees={gameState.hallOfFame} />;
           case 'NEWS': return <NewsScreen articles={gameState.news} />;
+          case 'ALUMNI': {
+              const teamAlumni = myTeam ? gameState.alumni.filter(player => player.highSchoolTeam === myTeam.name) : gameState.alumni;
+              return <AlumniScreen alumni={teamAlumni} archive={gameState.careerArchive} />;
+          }
           case 'PLAYOFFS_HUB': return <PlayoffsHubScreen gameState={gameState} />;
           case 'PRACTICE': return <PracticeScreen gameState={gameState} onPractice={handlePractice} onBack={() => handleNavigate('MY_CAREER_HUB')} />;
           case 'COACH_HUB': return <CoachScreen coach={gameState.coach} onUpgrade={handleUpgradeCoach} />;
           case 'JV_HUB': return <JVHubScreen onNavigate={handleNavigate} />;
-          case 'JV_ROSTER': return <JVRosterScreen gameState={gameState} onMovePlayer={handleMovePlayer} onUpgradeAttribute={handleUpgradeAttribute} onEditPlayer={handleEditPlayer} />;
+          case 'JV_ROSTER': return <JVRosterScreen gameState={gameState} onMovePlayer={handleMovePlayer} onUpgradeAttribute={handleUpgradeAttribute} onUpgradeDynasty={handleUpgradeDynastyPlayer} onEditPlayer={handleEditPlayer} />;
           case 'JV_SCHEDULE': return <JVScheduleScreen gameState={gameState} />;
           case 'JV_STATS': return <JVStatsScreen teams={gameState.teams} />;
           case 'JV_AWARDS': return <JVAwardsScreen awards={gameState.jvSeasonAwards} />;
@@ -2331,11 +2759,13 @@ export const App: React.FC = () => {
           case 'COMMITMENT_HUB': return <CommitmentHubScreen gameState={gameState} onCommit={handleCommitToCollege} onSelectTop5={handleSelectTop5} />;
           // College Screens
           case 'COLLEGE_CAREER_HUB': return <CollegeCareerHub onNavigate={handleNavigate} onAdvance={advanceWeek} gameState={gameState} />;
+          case 'PRO_CAREER_HUB': return <ProCareerHub onAdvance={advanceWeek} gameState={gameState} />;
           case 'DORM_ROOM': return <DormRoomScreen trophies={gameState.collegeGameState?.trophyCase || []} />;
           case 'COLLEGE_HALL_OF_CHAMPIONS': return <CollegeHallOfChampionsScreen trophies={gameState.collegeGameState?.trophyCase || []} />;
-          case 'COLLEGE_SCHEDULE': return <PlaceholderScreen title="College Schedule" />;
-          case 'COLLEGE_STATS': return <PlaceholderScreen title="College Stats" />;
-          case 'COLLEGE_AWARDS': return <PlaceholderScreen title="College Awards" />;
+          case 'COLLEGE_SCHEDULE': return <CollegeScheduleScreen gameState={gameState} />;
+          case 'COLLEGE_STATS': return <CollegeStatsScreen gameState={gameState} />;
+          case 'COLLEGE_AWARDS': return <CollegeAwardsScreen gameState={gameState} />;
+          case 'COLLEGE_INTERVIEW': return <CollegeInterviewScreen gameState={gameState} onAnswer={handleCollegeInterview} />;
           default:
               return <PlaceholderScreen title={currentScreen} />;
       }
@@ -2354,6 +2784,11 @@ export const App: React.FC = () => {
         record = myCollegeTeam?.record;
         season = ['FR', 'SO', 'JR', 'SR'].indexOf(collegeState.season) + 1;
         week = collegeState.week;
+    } else if (gameState?.gameMode === 'PRO_CAREER' && gameState.proCareer) {
+        teamName = gameState.proCareer.teamName;
+        record = gameState.proCareer.record;
+        season = gameState.proCareer.season;
+        week = gameState.proCareer.week;
     } else if (gameState) {
         const myTeam = gameState.teams.find(t => t.id === gameState.myTeamId);
         teamName = myTeam?.name || "Retro HS Football";
@@ -2362,6 +2797,30 @@ export const App: React.FC = () => {
         week = gameState.week;
     }
     
+    const highSchoolPulseTeam = gameState?.teams.find(team => team.id === gameState.myTeamId);
+    const collegePulseTeam = gameState?.collegeGameState?.teams.find(team => team.roster.some(player => player.id === gameState.myPlayerId));
+    const pulseTeam = gameState?.gameMode === 'COLLEGE_CAREER' ? collegePulseTeam : highSchoolPulseTeam;
+    const pulseRoster = pulseTeam?.roster;
+    const pulseTopPlayer = pulseRoster?.reduce((best, player) => player.attributes.OVR > (best?.attributes.OVR ?? 0) ? player : best, undefined as Player | undefined);
+    const seasonMetrics = gameState?.gameMode === 'PRO_CAREER' && gameState.proCareer
+        ? [
+            { label: 'Role', value: gameState.proCareer.role },
+            { label: 'Salary', value: `$${gameState.proCareer.salary.toLocaleString()}` },
+            { label: 'Contract', value: `${gameState.proCareer.contractYears} yr${gameState.proCareer.contractYears === 1 ? '' : 's'}` },
+        ]
+        : gameState?.gameMode === 'COLLEGE_CAREER'
+            ? [
+                { label: 'Team OVR', value: collegePulseTeam?.ovr ?? '—' },
+                { label: 'Roster', value: collegePulseTeam?.roster.length ?? 0 },
+                { label: 'Conference', value: collegePulseTeam?.conference ?? 'Unassigned' },
+                { label: 'Prestige', value: `${collegePulseTeam?.prestige ?? 0}%` },
+            ]
+            : [
+                { label: 'Team OVR', value: highSchoolPulseTeam?.ovr ?? '—' },
+                { label: 'Varsity', value: highSchoolPulseTeam?.roster.filter(player => player.rosterStatus === 'VARSITY').length ?? 0 },
+                { label: 'Chemistry', value: `${highSchoolPulseTeam?.chemistry ?? 0}%` },
+                { label: 'Prestige', value: `${highSchoolPulseTeam?.prestige ?? 0}%` },
+            ];
     const unreadNews = gameState ? gameState.news.length > (gameState.lastReadNewsCount || 0) : false;
 
     return (
@@ -2387,7 +2846,30 @@ export const App: React.FC = () => {
                         isGodMode={!!gameState.godMode?.isEnabled}
                         week={gameState.week}
                         unreadNews={unreadNews}
+                        activeScreen={currentScreen}
                     />
+                    <section className="mx-2 mb-2 border-x border-b border-primary/60 bg-black/35 px-3 py-2" aria-label="Season pulse">
+                        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                            <div>
+                                <p className="font-press-start text-[10px] uppercase text-primary">Season Pulse</p>
+                                <p className="mt-1 text-sm font-bold">{teamName}<span className="mx-2 text-gray-500">/</span><span className="font-normal text-gray-300">Season {season} · Week {week}</span></p>
+                            </div>
+                            <div className="grid flex-1 grid-cols-2 gap-x-3 gap-y-2 sm:flex sm:justify-end sm:gap-5">
+                                {seasonMetrics.map(metric => (
+                                    <div key={metric.label} className="min-w-20">
+                                        <p className="text-[10px] uppercase text-gray-400">{metric.label}</p>
+                                        <p className="mt-0.5 truncate text-sm font-bold text-tertiary">{metric.value}</p>
+                                    </div>
+                                ))}
+                                {pulseTopPlayer && gameState.gameMode !== 'PRO_CAREER' && (
+                                    <div className="col-span-2 min-w-20 sm:col-span-1">
+                                        <p className="text-[10px] uppercase text-gray-400">Top rated</p>
+                                        <p className="mt-0.5 truncate text-sm font-bold text-secondary">{pulseTopPlayer.name} · {pulseTopPlayer.attributes.OVR}</p>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    </section>
                 </>
             )}
 
